@@ -23,6 +23,7 @@ class Account extends Model
         'institution_name',
         'country_code',
         'card_last_four',
+        'opening_balance',
         'is_active',
     ];
 
@@ -30,6 +31,7 @@ class Account extends Model
     {
         return [
             'balance' => 'integer',
+            'opening_balance' => 'integer',
             'credit_limit' => 'integer',
             'is_active' => 'boolean',
         ];
