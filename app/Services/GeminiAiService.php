@@ -9,13 +9,16 @@ class GeminiAiService
 {
     private string $apiKey;
     private string $model;
-    private string $baseUrl;
+    private array $fallbackModels = [
+        'gemini-3.5-flash',
+        'gemini-3.7-flash',
+        'gemini-flash-lite-latest',
+    ];
 
     public function __construct(?string $apiKey = null, ?string $model = null)
     {
         $this->apiKey = $apiKey ?? (string) config('services.gemini.api_key', '');
-        $this->model = $model ?? (string) config('services.gemini.model', 'gemini-flash-latest');
-        $this->baseUrl = "https://generativelanguage.googleapis.com/v1beta/models/{$this->model}:generateContent";
+        $this->model = $model ?? (string) config('services.gemini.model', 'gemini-3.5-flash');
     }
 
     public function isConfigured(): bool
@@ -24,7 +27,47 @@ class GeminiAiService
     }
 
     /**
-     * Escanea una imagen de recibo, factura o comprobante bancario con Gemini 1.5 Flash Vision.
+     * Ejecuta la llamada a Gemini intentando el modelo principal y haciendo fallback si hay alta demanda o fallo (503/429/404).
+     */
+    private function callGemini(array $contents, int $timeout = 15): ?string
+    {
+        if (!$this->isConfigured()) {
+            return null;
+        }
+
+        $modelsToTry = array_values(array_unique(array_merge([$this->model], $this->fallbackModels)));
+
+        foreach ($modelsToTry as $m) {
+            try {
+                $url = "https://generativelanguage.googleapis.com/v1beta/models/{$m}:generateContent?key={$this->apiKey}";
+                $response = Http::timeout($timeout)
+                    ->withHeaders(['Content-Type' => 'application/json'])
+                    ->post($url, [
+                        'contents' => $contents,
+                        'generationConfig' => [
+                            'responseMimeType' => 'application/json',
+                            'temperature' => 0.1,
+                        ],
+                    ]);
+
+                if ($response->successful()) {
+                    $text = $response->json('candidates.0.content.parts.0.text');
+                    if (!empty($text)) {
+                        return $text;
+                    }
+                }
+
+                Log::warning("GeminiAiService call to model {$m} returned status {$response->status()}: {$response->body()}");
+            } catch (\Throwable $e) {
+                Log::warning("GeminiAiService exception on model {$m}: " . $e->getMessage());
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Escanea una imagen de recibo, factura o comprobante bancario con Gemini Vision.
      */
     public function scanReceipt(string $imageBytes, string $mimeType = 'image/jpeg'): ?array
     {
@@ -37,7 +80,7 @@ class GeminiAiService
 Eres un asistente experto en contabilidad financiera y procesamiento de facturas, recibos y comprobantes bancarios en República Dominicana e internacional.
 Analiza la imagen adjunta y extrae la información financiera exacta.
 
-Debes responder ÚNICAMENTE con un objeto JSON válido (sin formato markdown ni texto adicional) con esta estructura:
+Debes responder ÚNICAMENTE con un objeto JSON válido con esta estructura:
 {
   "is_valid_receipt": true,
   "merchant": "Nombre limpio del comercio o entidad (ej: SM Nacional, Farmacia Carol, Shell, Banreservas, Uber Eats)",
@@ -63,37 +106,21 @@ PROMPT;
 
         try {
             $base64Image = base64_encode($imageBytes);
-
-            $response = Http::timeout(25)
-                ->withHeaders(['Content-Type' => 'application/json'])
-                ->post("{$this->baseUrl}?key={$this->apiKey}", [
-                    'contents' => [
+            $contents = [
+                [
+                    'parts' => [
+                        ['text' => $systemPrompt],
                         [
-                            'parts' => [
-                                ['text' => $systemPrompt],
-                                [
-                                    'inlineData' => [
-                                        'mimeType' => $mimeType,
-                                        'data' => $base64Image,
-                                    ],
-                                ],
+                            'inlineData' => [
+                                'mimeType' => $mimeType,
+                                'data' => $base64Image,
                             ],
                         ],
                     ],
-                    'generationConfig' => [
-                        'responseMimeType' => 'application/json',
-                        'temperature' => 0.1,
-                    ],
-                ]);
+                ],
+            ];
 
-            if (!$response->successful()) {
-                Log::error("GeminiAiService scanReceipt error: {$response->status()}", [
-                    'body' => $response->body(),
-                ]);
-                return null;
-            }
-
-            $jsonText = $response->json('candidates.0.content.parts.0.text');
+            $jsonText = $this->callGemini($contents, 25);
             if (empty($jsonText)) {
                 return null;
             }
@@ -144,29 +171,16 @@ PROMPT;
 
         try {
             $userContent = "ASUNTO: {$subject}\n\nCUERPO:\n" . substr($bodyText, 0, 4000);
-
-            $response = Http::timeout(15)
-                ->withHeaders(['Content-Type' => 'application/json'])
-                ->post("{$this->baseUrl}?key={$this->apiKey}", [
-                    'contents' => [
-                        [
-                            'parts' => [
-                                ['text' => $systemPrompt],
-                                ['text' => $userContent],
-                            ],
-                        ],
+            $contents = [
+                [
+                    'parts' => [
+                        ['text' => $systemPrompt],
+                        ['text' => $userContent],
                     ],
-                    'generationConfig' => [
-                        'responseMimeType' => 'application/json',
-                        'temperature' => 0.1,
-                    ],
-                ]);
+                ],
+            ];
 
-            if (!$response->successful()) {
-                return null;
-            }
-
-            $jsonText = $response->json('candidates.0.content.parts.0.text');
+            $jsonText = $this->callGemini($contents, 15);
             if (empty($jsonText)) {
                 return null;
             }
@@ -222,23 +236,15 @@ Reglas:
 PROMPT;
 
         try {
-            $response = Http::timeout(10)
-                ->withHeaders(['Content-Type' => 'application/json'])
-                ->post("{$this->baseUrl}?key={$this->apiKey}", [
-                    'contents' => [
-                        ['parts' => [['text' => $systemPrompt]]],
+            $contents = [
+                [
+                    'parts' => [
+                        ['text' => $systemPrompt],
                     ],
-                    'generationConfig' => [
-                        'responseMimeType' => 'application/json',
-                        'temperature' => 0.1,
-                    ],
-                ]);
+                ],
+            ];
 
-            if (!$response->successful()) {
-                return null;
-            }
-
-            $jsonText = $response->json('candidates.0.content.parts.0.text');
+            $jsonText = $this->callGemini($contents, 12);
             if (empty($jsonText)) {
                 return null;
             }
