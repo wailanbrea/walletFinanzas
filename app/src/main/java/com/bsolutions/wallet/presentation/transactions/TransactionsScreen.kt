@@ -199,6 +199,27 @@ fun TransactionsScreen(
                             onSelect = viewModel::setCategory
                         )
                     }
+                    item {
+                        val typeLabel = when (uiState.type) {
+                            "EXPENSE" -> "Solo Gastos"
+                            "INCOME" -> "Solo Ingresos"
+                            "TRANSFER" -> "Solo Transferencias"
+                            else -> "Todos los tipos"
+                        }
+                        FilterMenuChip(
+                            label = typeLabel,
+                            active = uiState.type != null,
+                            icon = Icons.Default.FilterList,
+                            options = listOf(
+                                null to "Todos los tipos",
+                                "EXPENSE" to "Solo Gastos",
+                                "INCOME" to "Solo Ingresos",
+                                "TRANSFER" to "Solo Transferencias"
+                            ),
+                            selected = uiState.type,
+                            onSelect = viewModel::setType
+                        )
+                    }
                 }
 
                 // Transactions List

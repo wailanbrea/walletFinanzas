@@ -41,7 +41,9 @@ data class TransactionsUiState(
     /** Cuenta elegida; null son todas. */
     val accountId: String? = null,
     /** Categoria elegida; null son todas. */
-    val categoryId: String? = null
+    val categoryId: String? = null,
+    /** Tipo elegido (EXPENSE, INCOME, TRANSFER); null son todos. */
+    val type: String? = null
 ) {
     /** Solo a una deuda abierta tiene sentido aplicarle un abono. */
     val openReceivables: List<Debt> get() = receivables.filterNot { it.isClosed }
@@ -50,7 +52,8 @@ data class TransactionsUiState(
 private data class TransactionFilters(
     val period: DashboardPeriodFilter? = DashboardPeriodFilter.THIS_MONTH,
     val accountId: String? = null,
-    val categoryId: String? = null
+    val categoryId: String? = null,
+    val type: String? = null
 )
 
 /**
@@ -103,6 +106,7 @@ class TransactionsViewModel @Inject constructor(
             .filter { since == null || it.date >= since }
             .filter { active.accountId == null || it.accountId == active.accountId }
             .filter { active.categoryId == null || it.categoryId == active.categoryId }
+            .filter { active.type == null || it.type.equals(active.type, ignoreCase = true) }
             .filter { matchesSearch(it, query, categoryNameById[it.categoryId]) }
 
         TransactionsUiState(
@@ -116,7 +120,8 @@ class TransactionsViewModel @Inject constructor(
             searchQuery = query,
             period = active.period,
             accountId = active.accountId,
-            categoryId = active.categoryId
+            categoryId = active.categoryId,
+            type = active.type
         )
     }.stateIn(
         scope = viewModelScope,
@@ -141,6 +146,11 @@ class TransactionsViewModel @Inject constructor(
     /** null son todas las categorias. */
     fun setCategory(categoryId: String?) {
         filters.value = filters.value.copy(categoryId = categoryId)
+    }
+
+    /** null son todos los tipos. "EXPENSE", "INCOME", "TRANSFER" */
+    fun setType(type: String?) {
+        filters.value = filters.value.copy(type = type)
     }
 
     /**

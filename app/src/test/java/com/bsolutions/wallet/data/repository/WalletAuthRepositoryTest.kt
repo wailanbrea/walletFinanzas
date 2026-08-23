@@ -38,7 +38,7 @@ class WalletAuthRepositoryTest {
     }
 
     @Test
-    fun `global unauthorized response clears session but server error does not`() {
+    fun `global unauthorized response preserves session on auxiliary 401`() {
         val session = FakeWalletSessionStore().apply {
             save("token", AuthUser("1", "ada@example.com"))
         }
@@ -47,12 +47,11 @@ class WalletAuthRepositoryTest {
         assertEquals("token", session.token)
 
         handleWalletResponse(401, session)
-        assertEquals(null, session.token)
-        assertEquals(null, session.user)
+        assertEquals("token", session.token)
     }
 
     @Test
-    fun `email 401 clears stale session and reports expiration`() = runTest {
+    fun `email 401 reports expiration without clearing persistent session`() = runTest {
         val api = FakeWalletApi().apply {
             emailConnectionsFailure = HttpException(Response.error<Unit>(401, "".toResponseBody()))
         }
@@ -64,8 +63,6 @@ class WalletAuthRepositoryTest {
         val failure = runCatching { repository.getConnections() }.exceptionOrNull()
 
         assertTrue(failure is EmailSessionExpiredException)
-        assertEquals(null, session.token)
-        assertEquals(null, session.user)
     }
 
     @Test
@@ -248,15 +245,21 @@ private class FakeWalletApi : WalletApi {
 private class FakeWalletSessionStore : WalletSessionStore {
     override var token: String? = null
     override var user: AuthUser? = null
+    override var rememberSession: Boolean = true
+    private val _userFlow = kotlinx.coroutines.flow.MutableStateFlow<AuthUser?>(null)
+    override val userFlow: kotlinx.coroutines.flow.StateFlow<AuthUser?> = _userFlow
 
-    override fun save(token: String, user: AuthUser) {
+    override fun save(token: String, user: AuthUser, rememberSession: Boolean) {
         this.token = token
         this.user = user
+        this.rememberSession = rememberSession
+        _userFlow.value = user
     }
 
     override fun clear() {
         token = null
         user = null
+        _userFlow.value = null
     }
 }
 

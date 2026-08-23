@@ -132,15 +132,21 @@ class EmailConnectionsRepositoryTest {
 private class TestWalletSessionStore : WalletSessionStore {
     override var token: String? = null
     override var user: AuthUser? = null
+    override var rememberSession: Boolean = true
+    private val _userFlow = kotlinx.coroutines.flow.MutableStateFlow<AuthUser?>(null)
+    override val userFlow: kotlinx.coroutines.flow.StateFlow<AuthUser?> = _userFlow
 
-    override fun save(token: String, user: AuthUser) {
+    override fun save(token: String, user: AuthUser, rememberSession: Boolean) {
         this.token = token
         this.user = user
+        this.rememberSession = rememberSession
+        _userFlow.value = user
     }
 
     override fun clear() {
         token = null
         user = null
+        _userFlow.value = null
     }
 }
 
