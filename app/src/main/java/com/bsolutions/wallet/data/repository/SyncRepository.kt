@@ -382,6 +382,7 @@ class SyncRepository @Inject constructor(
             cursor = page.meta?.nextCursor
         } while (cursor != null)
 
+        val remoteTxIds = mutableSetOf<String>()
         cursor = null
         do {
             val page = api.pullTransactions(updatedSince = null, cursor = cursor)
@@ -392,6 +393,7 @@ class SyncRepository @Inject constructor(
                     categoryDao.getCategoryById(ownerId, id) != null
                 }.orEmpty()
                 val localId = dto.idempotencyKey ?: dto.id
+                remoteTxIds.add(localId)
                 val existing = transactionDao.getTransactionByIdIncludingDeleted(ownerId, localId)
                 // Un movimiento sin fecha utilizable no se puede colocar en ninguna parte.
                 // Antes se le ponia la hora del momento, y esa invencion era la unica via
@@ -446,6 +448,18 @@ class SyncRepository @Inject constructor(
             }
             cursor = page.meta?.nextCursor
         } while (cursor != null)
+
+        // Limpieza de movimientos huérfanos / eliminados en el backend:
+        // Si el pull es completo (sin updatedSince) y trajo transacciones, cualquier
+        // movimiento local que no esté pendiente de subir y no esté en el servidor se marca eliminado.
+        if (remoteTxIds.isNotEmpty()) {
+            val localTxs = transactionDao.getAllTransactionsOnce(ownerId)
+            for (local in localTxs) {
+                if (local.id !in remoteTxIds && local.id !in pendingTransactions) {
+                    transactionDao.softDeleteTransaction(ownerId, local.id)
+                }
+            }
+        }
 
         // No se calla: saltarse filas en silencio se leeria como que llegaron todas.
         if (skippedWithoutDate > 0) {
