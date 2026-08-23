@@ -423,5 +423,8 @@ private class CategorySyncFakeApi : WalletApi {
         return Response.success(null)
     }
 
+    override suspend fun scanReceipt(image: okhttp3.MultipartBody.Part): ApiEnvelope<com.bsolutions.wallet.core.network.ReceiptDraftDto> = unsupported()
+    override suspend fun parseNaturalText(request: com.bsolutions.wallet.core.network.ParseTextRequest): ApiEnvelope<com.bsolutions.wallet.core.network.ReceiptDraftDto> = unsupported()
+
     private fun <T> unsupported(): T = throw UnsupportedOperationException("Not used")
 }

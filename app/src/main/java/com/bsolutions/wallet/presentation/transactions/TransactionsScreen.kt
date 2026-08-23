@@ -50,14 +50,48 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import com.bsolutions.wallet.core.ai.ImageCompressor
+import com.bsolutions.wallet.presentation.ai.AiAssistantViewModel
+import com.bsolutions.wallet.presentation.common.TransactionDraftSheet
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionsScreen(
     onOpenDrawer: () -> Unit = {},
-    viewModel: TransactionsViewModel = hiltViewModel()
+    viewModel: TransactionsViewModel = hiltViewModel(),
+    aiViewModel: AiAssistantViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val aiUiState by aiViewModel.uiState.collectAsState()
+    val context = LocalContext.current
     var isAddingTransaction by remember { mutableStateOf(false) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        uri?.let {
+            val bytes = ImageCompressor.compressImageUri(context, it)
+            if (bytes != null) {
+                aiViewModel.scanReceipt(bytes)
+            }
+        }
+    }
+
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spokenText = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            spokenText?.let { aiViewModel.processSpokenText(it) }
+        }
+    }
     var selectedTransaction by remember { mutableStateOf<Transaction?>(null) }
 
     selectedTransaction?.let { tx ->
@@ -120,13 +154,52 @@ fun TransactionsScreen(
                 )
             },
             floatingActionButton = {
-                FloatingActionButton(
-                    onClick = { isAddingTransaction = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = RoundedCornerShape(16.dp)
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.dashboard_add_transaction))
+                    // Botón Dictar Voz
+                    SmallFloatingActionButton(
+                        onClick = {
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-DO")
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Dicta tu gasto (ej: 500 de cena en efectivo)")
+                            }
+                            try {
+                                speechLauncher.launch(intent)
+                            } catch (e: Exception) {
+                                // STT not available
+                            }
+                        },
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Mic, contentDescription = "Dictar por Voz")
+                    }
+
+                    // Botón Escanear Recibo
+                    SmallFloatingActionButton(
+                        onClick = {
+                            photoPickerLauncher.launch("image/*")
+                        },
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.CameraAlt, contentDescription = "Escanear Recibo")
+                    }
+
+                    // Botón Agregar Manual
+                    FloatingActionButton(
+                        onClick = { isAddingTransaction = true },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.dashboard_add_transaction))
+                    }
                 }
             }
         ) { innerPadding ->
@@ -261,6 +334,51 @@ fun TransactionsScreen(
                     }
                 }
             }
+        }
+
+        // Hoja de revisión y confirmación del borrador de IA
+        aiUiState.draft?.let { draft ->
+            TransactionDraftSheet(
+                draft = draft,
+                accounts = aiUiState.accounts,
+                categories = aiUiState.categories,
+                onDismiss = { aiViewModel.dismissDraft() },
+                onConfirm = { confirmedDraft ->
+                    aiViewModel.confirmAndSaveDraft(confirmedDraft)
+                }
+            )
+        }
+
+        // Diálogo de carga mientras procesa la IA
+        if (aiUiState.isProcessing) {
+            AlertDialog(
+                onDismissRequest = {},
+                confirmButton = {},
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Text("Procesando con IA")
+                    }
+                },
+                text = {
+                    Text(aiUiState.processingMessage ?: "Analizando datos financieros...")
+                }
+            )
+        }
+
+        // Notificación de error de IA si ocurre
+        aiUiState.error?.let { errorMsg ->
+            AlertDialog(
+                onDismissRequest = { aiViewModel.clearError() },
+                confirmButton = {
+                    TextButton(onClick = { aiViewModel.clearError() }) {
+                        Text(stringResource(R.string.common_accept))
+                    }
+                },
+                title = { Text("Aviso de IA") },
+                text = { Text(errorMsg) }
+            )
         }
     }
 }

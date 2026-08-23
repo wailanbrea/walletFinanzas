@@ -240,6 +240,8 @@ private class FakeWalletApi : WalletApi {
         request: com.bsolutions.wallet.core.network.EmailCandidateReviewRequest
     ): ApiEnvelope<EmailCandidateDto> = error("Not used")
     override suspend fun deleteEmailConnection(provider: String) = Unit
+    override suspend fun scanReceipt(image: okhttp3.MultipartBody.Part): ApiEnvelope<com.bsolutions.wallet.core.network.ReceiptDraftDto> = error("Not used")
+    override suspend fun parseNaturalText(request: com.bsolutions.wallet.core.network.ParseTextRequest): ApiEnvelope<com.bsolutions.wallet.core.network.ReceiptDraftDto> = error("Not used")
 }
 
 private class FakeWalletSessionStore : WalletSessionStore {

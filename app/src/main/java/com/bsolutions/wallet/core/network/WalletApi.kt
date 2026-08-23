@@ -406,4 +406,34 @@ interface WalletApi {
 
     @DELETE("email-connections/{provider}")
     suspend fun deleteEmailConnection(@Path("provider") provider: String)
+
+    @retrofit2.http.Multipart
+    @POST("ai/receipt-scan")
+    suspend fun scanReceipt(
+        @retrofit2.http.Part image: okhttp3.MultipartBody.Part
+    ): ApiEnvelope<ReceiptDraftDto>
+
+    @POST("ai/parse-text")
+    suspend fun parseNaturalText(
+        @Body request: ParseTextRequest
+    ): ApiEnvelope<ReceiptDraftDto>
 }
+
+data class ReceiptDraftDto(
+    val merchant: String,
+    val amount: Long,
+    @SerializedName("amount_decimal") val amountDecimal: Double,
+    val currency: String,
+    val type: String,
+    val date: String,
+    @SerializedName("category_id") val categoryId: String,
+    @SerializedName("account_id") val accountId: String?,
+    @SerializedName("card_last_four") val cardLastFour: String?,
+    val note: String?,
+    val confidence: Double? = null
+)
+
+data class ParseTextRequest(
+    val text: String
+)
+

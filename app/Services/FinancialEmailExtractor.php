@@ -24,6 +24,13 @@ class FinancialEmailExtractor
 
     public const RECEIPT_CONFIRMED = 'RECEIPT_CONFIRMED';
 
+    private ?GeminiAiService $aiService;
+
+    public function __construct(?GeminiAiService $aiService = null)
+    {
+        $this->aiService = $aiService ?? (app()->bound(GeminiAiService::class) ? app(GeminiAiService::class) : null);
+    }
+
     public function extract(?string $subject, ?string $snippet, mixed $occurredAt): ?array
     {
         $text = trim(($subject ?? '').' '.($snippet ?? ''));
@@ -32,33 +39,50 @@ class FinancialEmailExtractor
         }
 
         $eventType = $this->eventType($text);
-        if ($eventType === null) {
-            return null;
+        $amount = null;
+        $currency = null;
+
+        if (preg_match('/(?:(RD\$|USD|DOP|EUR|\$|€)\s*)([0-9][0-9., ]{0,16})/iu', $text, $match)) {
+            $currency = $this->currencyFor($match[1], $text);
+            if ($currency !== null) {
+                $amount = $this->minorUnits($match[2]);
+            }
         }
 
-        if (! preg_match('/(?:(RD\$|USD|DOP|EUR|\$|€)\s*)([0-9][0-9., ]{0,16})/iu', $text, $match)) {
-            return null;
-        }
-        $currency = $this->currencyFor($match[1], $text);
-        if ($currency === null) {
-            // Un "$" a secas no dice qué moneda es, y equivocarse cuesta caro: tomar
-            // RD$1,500 por dólares lo convierte en unos RD$90,000. Sin una pista clara
-            // se descarta y el correo queda para revisión manual.
-            return null;
-        }
-        $amount = $this->minorUnits($match[2]);
-        if ($amount === null || $amount <= 0) {
-            return null;
-        }
-
+        $merchant = $this->merchant($text);
         $direction = match ($eventType) {
             self::TRANSFER_OUT, self::INTERNAL_TRANSFER, self::CARD_PAYMENT,
             self::CASH_WITHDRAWAL => 'transfer',
             self::TRANSFER_IN, self::REFUND_REVERSAL, self::DEPOSIT => 'income',
             default => 'expense',
         };
-        $merchant = $this->merchant($text);
         $category = $this->category($text, $direction, $eventType);
+
+        // Fallback inteligente con IA si el regex no encontró evento, monto, comercio o quedó en 'Otros'
+        if (($eventType === null || $amount === null || $amount <= 0 || $merchant === null || $category === 'Otros')
+            && $this->aiService !== null
+            && $this->aiService->isConfigured()) {
+            $ai = $this->aiService->classifyEmail($subject ?? '', $snippet ?? '');
+            if ($ai !== null && !empty($ai['is_financial_transaction']) && !empty($ai['amount'])) {
+                return [
+                    'merchant' => $ai['merchant'] ?? $merchant,
+                    'card_last_four' => $ai['card_last_four'] ?? $this->cardLastFour($text),
+                    'amount' => (int) round(((float) $ai['amount']) * 100),
+                    'currency' => $ai['currency'] ?? ($currency ?? 'DOP'),
+                    'direction' => $ai['direction'] ?? $direction,
+                    'event_type' => $ai['event_type'] ?? ($eventType ?? self::CARD_PURCHASE_APPROVED),
+                    'category_suggestion' => $ai['suggested_category'] ?? $category,
+                    'occurred_at' => $occurredAt ?? now(),
+                    'confidence' => (int) ($ai['confidence'] ?? 95),
+                    'subject' => $subject,
+                ];
+            }
+        }
+
+        if ($eventType === null || $amount === null || $amount <= 0 || $currency === null) {
+            return null;
+        }
+
         // Un comercio desconocido o una categoria generica nunca merece confianza alta.
         $confidence = $merchant !== null && $category !== 'Otros' ? 90 : 40;
 
@@ -322,7 +346,7 @@ class FinancialEmailExtractor
         return mb_substr($value, 0, 60);
     }
 
-    private function category(string $text, string $direction, string $eventType): string
+    private function category(string $text, string $direction, ?string $eventType): string
     {
         if ($eventType === self::BANK_FEE_TAX) {
             return 'Impuestos';

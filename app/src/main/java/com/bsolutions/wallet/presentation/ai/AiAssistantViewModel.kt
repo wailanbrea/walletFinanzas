@@ -1,0 +1,184 @@
+package com.bsolutions.wallet.presentation.ai
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.bsolutions.wallet.core.network.ReceiptDraftDto
+import com.bsolutions.wallet.data.repository.AiFinancialRepository
+import com.bsolutions.wallet.domain.repository.AccountRepository
+import com.bsolutions.wallet.domain.repository.CategoryRepository
+import com.bsolutions.wallet.domain.repository.TransactionRepository
+import com.bsolutions.wallet.domain.model.Account
+import com.bsolutions.wallet.domain.model.Category
+import com.bsolutions.wallet.domain.model.Transaction
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import javax.inject.Inject
+
+data class TransactionDraft(
+    val merchant: String,
+    val amount: Long, // centavos
+    val currency: String,
+    val type: String, // "EXPENSE", "INCOME"
+    val dateEpoch: Long,
+    val categoryId: String,
+    val accountId: String,
+    val note: String,
+    val confidence: Double? = null
+)
+
+data class AiAssistantUiState(
+    val isProcessing: Boolean = false,
+    val processingMessage: String? = null,
+    val draft: TransactionDraft? = null,
+    val error: String? = null,
+    val accounts: List<Account> = emptyList(),
+    val categories: List<Category> = emptyList()
+)
+
+@HiltViewModel
+class AiAssistantViewModel @Inject constructor(
+    private val aiRepository: AiFinancialRepository,
+    private val transactionRepository: TransactionRepository,
+    private val accountRepository: AccountRepository,
+    private val categoryRepository: CategoryRepository
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(AiAssistantUiState())
+    val uiState: StateFlow<AiAssistantUiState> = combine(
+        _uiState,
+        accountRepository.getAccounts(),
+        categoryRepository.getCategories()
+    ) { state, accounts, categories ->
+        state.copy(accounts = accounts, categories = categories)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiAssistantUiState())
+
+    fun scanReceipt(imageBytes: ByteArray) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                isProcessing = true,
+                processingMessage = "Analizando recibo con IA...",
+                error = null,
+                draft = null
+            )
+            val result = aiRepository.scanReceipt(imageBytes)
+            result.onSuccess { dto ->
+                val draft = mapDtoToDraft(dto, _uiState.value.accounts, _uiState.value.categories)
+                _uiState.value = _uiState.value.copy(
+                    isProcessing = false,
+                    processingMessage = null,
+                    draft = draft
+                )
+            }.onFailure { ex ->
+                _uiState.value = _uiState.value.copy(
+                    isProcessing = false,
+                    processingMessage = null,
+                    error = "No se pudo leer el recibo: ${ex.message ?: "Intente nuevamente con una foto más clara."}"
+                )
+            }
+        }
+    }
+
+    fun processSpokenText(text: String) {
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                isProcessing = true,
+                processingMessage = "Interpretando comando de voz...",
+                error = null,
+                draft = null
+            )
+            val result = aiRepository.parseNaturalText(text)
+            result.onSuccess { dto ->
+                val draft = mapDtoToDraft(dto, _uiState.value.accounts, _uiState.value.categories)
+                _uiState.value = _uiState.value.copy(
+                    isProcessing = false,
+                    processingMessage = null,
+                    draft = draft
+                )
+            }.onFailure { ex ->
+                _uiState.value = _uiState.value.copy(
+                    isProcessing = false,
+                    processingMessage = null,
+                    error = "No se pudo interpretar el dictado: ${ex.message ?: "Intente de nuevo."}"
+                )
+            }
+        }
+    }
+
+    fun confirmAndSaveDraft(draft: TransactionDraft) {
+        viewModelScope.launch {
+            try {
+                val transaction = Transaction(
+                    id = UUID.randomUUID().toString(),
+                    accountId = draft.accountId,
+                    amount = draft.amount,
+                    type = draft.type,
+                    categoryId = draft.categoryId,
+                    date = draft.dateEpoch,
+                    note = draft.note.ifBlank { draft.merchant },
+                    currency = draft.currency
+                )
+                transactionRepository.addTransactionWithBalance(transaction)
+                _uiState.value = _uiState.value.copy(draft = null, error = null)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    error = "Error al guardar transacción: ${e.message}"
+                )
+            }
+        }
+    }
+
+    fun dismissDraft() {
+        _uiState.value = _uiState.value.copy(draft = null, error = null)
+    }
+
+    fun clearError() {
+        _uiState.value = _uiState.value.copy(error = null)
+    }
+
+    private fun mapDtoToDraft(
+        dto: ReceiptDraftDto,
+        accounts: List<Account>,
+        categories: List<Category>
+    ): TransactionDraft {
+        // Encontrar cuenta sugerida
+        val matchedAccount = accounts.firstOrNull { it.id == dto.accountId }
+            ?: accounts.firstOrNull { !dto.cardLastFour.isNullOrBlank() && it.cardLastFour == dto.cardLastFour }
+            ?: accounts.firstOrNull { it.currency == dto.currency }
+            ?: accounts.firstOrNull()
+
+        // Encontrar categoría sugerida
+        val matchedCategory = categories.firstOrNull { it.id == dto.categoryId }
+            ?: categories.firstOrNull { it.name.contains(dto.categoryId, ignoreCase = true) }
+            ?: categories.firstOrNull { it.id == "cat_otros" }
+            ?: categories.firstOrNull()
+
+        val parsedDate = try {
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dto.date)?.time ?: System.currentTimeMillis()
+        } catch (e: Exception) {
+            System.currentTimeMillis()
+        }
+
+        return TransactionDraft(
+            merchant = dto.merchant,
+            amount = dto.amount,
+            currency = dto.currency,
+            type = if (dto.type.equals("INCOME", ignoreCase = true)) "INCOME" else "EXPENSE",
+            dateEpoch = parsedDate,
+            categoryId = matchedCategory?.id ?: "cat_otros",
+            accountId = matchedAccount?.id ?: "",
+            note = dto.note ?: dto.merchant,
+            confidence = dto.confidence
+        )
+    }
+}

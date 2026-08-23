@@ -1,0 +1,257 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+
+class GeminiAiService
+{
+    private string $apiKey;
+    private string $model;
+    private string $baseUrl;
+
+    public function __construct(?string $apiKey = null, ?string $model = null)
+    {
+        $this->apiKey = $apiKey ?? (string) config('services.gemini.api_key', '');
+        $this->model = $model ?? (string) config('services.gemini.model', 'gemini-1.5-flash');
+        $this->baseUrl = "https://generativelanguage.googleapis.com/v1beta/models/{$this->model}:generateContent";
+    }
+
+    public function isConfigured(): bool
+    {
+        return !empty($this->apiKey);
+    }
+
+    /**
+     * Escanea una imagen de recibo, factura o comprobante bancario con Gemini 1.5 Flash Vision.
+     */
+    public function scanReceipt(string $imageBytes, string $mimeType = 'image/jpeg'): ?array
+    {
+        if (!$this->isConfigured()) {
+            Log::warning('GeminiAiService: GEMINI_API_KEY no está configurada.');
+            return null;
+        }
+
+        $systemPrompt = <<<PROMPT
+Eres un asistente experto en contabilidad financiera y procesamiento de facturas, recibos y comprobantes bancarios en República Dominicana e internacional.
+Analiza la imagen adjunta y extrae la información financiera exacta.
+
+Debes responder ÚNICAMENTE con un objeto JSON válido (sin formato markdown ni texto adicional) con esta estructura:
+{
+  "is_valid_receipt": true,
+  "merchant": "Nombre limpio del comercio o entidad (ej: SM Nacional, Farmacia Carol, Shell, Banreservas, Uber Eats)",
+  "amount": 1250.50,
+  "currency": "DOP",
+  "date": "YYYY-MM-DD",
+  "type": "EXPENSE",
+  "suggested_category": "cat_supermercado",
+  "card_last_four": "1234",
+  "tax_amount": 0.0,
+  "note": "Breve descripción o detalle de los artículos principales",
+  "confidence": 0.95
+}
+
+Reglas:
+1. "currency" debe ser "DOP", "USD" o "EUR". Por defecto en RD es "DOP".
+2. "type" debe ser "EXPENSE" (para compras/gastos), "INCOME" (para depósitos/recibos de cobro) o "TRANSFER" (para transferencias o pagos de tarjeta).
+3. "suggested_category" debe ser uno de: "cat_alimentacion", "cat_supermercado", "cat_salud", "cat_transporte", "cat_servicios", "cat_entretenimiento", "cat_educacion", "cat_compras", "cat_viajes", "cat_restaurantes", "cat_otros".
+4. "date" debe estar en formato ISO YYYY-MM-DD. Si no tiene año visible, usa el año actual (2026).
+5. "card_last_four" son los últimos 4 dígitos si aparecen en el recibo (ej: **** 4116 -> "4116"). Si no hay, pon null.
+6. Si la imagen NO es un recibo financiero o es ilegible, pon "is_valid_receipt": false.
+PROMPT;
+
+        try {
+            $base64Image = base64_encode($imageBytes);
+
+            $response = Http::timeout(25)
+                ->withHeaders(['Content-Type' => 'application/json'])
+                ->post("{$this->baseUrl}?key={$this->apiKey}", [
+                    'contents' => [
+                        [
+                            'parts' => [
+                                ['text' => $systemPrompt],
+                                [
+                                    'inlineData' => [
+                                        'mimeType' => $mimeType,
+                                        'data' => $base64Image,
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                    'generationConfig' => [
+                        'responseMimeType' => 'application/json',
+                        'temperature' => 0.1,
+                    ],
+                ]);
+
+            if (!$response->successful()) {
+                Log::error("GeminiAiService scanReceipt error: {$response->status()}", [
+                    'body' => $response->body(),
+                ]);
+                return null;
+            }
+
+            $jsonText = $response->json('candidates.0.content.parts.0.text');
+            if (empty($jsonText)) {
+                return null;
+            }
+
+            $parsed = json_decode($jsonText, true);
+            if (!is_array($parsed) || empty($parsed['is_valid_receipt']) || empty($parsed['amount'])) {
+                return null;
+            }
+
+            return $parsed;
+        } catch (\Throwable $e) {
+            Log::error('GeminiAiService scanReceipt exception: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Clasifica semánticamente un correo o notificación bancaria ambigua.
+     */
+    public function classifyEmail(string $subject, string $bodyText): ?array
+    {
+        if (!$this->isConfigured()) {
+            return null;
+        }
+
+        $systemPrompt = <<<PROMPT
+Eres un extractor financiero bancario de alta precisión. Analiza el siguiente asunto y cuerpo de correo bancario o notificación.
+Determina si corresponde a un movimiento financiero real y extrae sus datos estructurados.
+
+Responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
+{
+  "is_financial_transaction": true,
+  "event_type": "CARD_PURCHASE_APPROVED | TRANSFER_OUT | TRANSFER_IN | INTERNAL_TRANSFER | CARD_PAYMENT | REFUND_REVERSAL | BANK_FEE_TAX | CASH_WITHDRAWAL | DEPOSIT | RECEIPT_CONFIRMED",
+  "direction": "expense | income | transfer",
+  "merchant": "Nombre limpio del comercio o destinatario",
+  "amount": 1500.00,
+  "currency": "DOP",
+  "card_last_four": "8324",
+  "suggested_category": "cat_alimentacion",
+  "confidence": 95
+}
+
+Reglas:
+1. Si el correo es una oferta publicitaria, promoción de tarjeta, préstamo preaprobado o aviso no transaccional, pon "is_financial_transaction": false.
+2. "direction" debe ser "expense" para compras/gastos, "income" para nómina/depósitos entrantes, o "transfer" para traspasos entre cuentas/pago a tarjeta.
+3. Categorías válidas: "cat_alimentacion", "cat_supermercado", "cat_salud", "cat_transporte", "cat_servicios", "cat_entretenimiento", "cat_educacion", "cat_compras", "cat_otros".
+PROMPT;
+
+        try {
+            $userContent = "ASUNTO: {$subject}\n\nCUERPO:\n" . substr($bodyText, 0, 4000);
+
+            $response = Http::timeout(15)
+                ->withHeaders(['Content-Type' => 'application/json'])
+                ->post("{$this->baseUrl}?key={$this->apiKey}", [
+                    'contents' => [
+                        [
+                            'parts' => [
+                                ['text' => $systemPrompt],
+                                ['text' => $userContent],
+                            ],
+                        ],
+                    ],
+                    'generationConfig' => [
+                        'responseMimeType' => 'application/json',
+                        'temperature' => 0.1,
+                    ],
+                ]);
+
+            if (!$response->successful()) {
+                return null;
+            }
+
+            $jsonText = $response->json('candidates.0.content.parts.0.text');
+            if (empty($jsonText)) {
+                return null;
+            }
+
+            $parsed = json_decode($jsonText, true);
+            if (!is_array($parsed) || empty($parsed['is_financial_transaction']) || empty($parsed['amount'])) {
+                return null;
+            }
+
+            return $parsed;
+        } catch (\Throwable $e) {
+            Log::error('GeminiAiService classifyEmail exception: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Interpreta texto libre o dictado por voz para crear un borrador de transacción.
+     */
+    public function parseNaturalLanguage(string $text, array $accountNames = [], array $categoryNames = []): ?array
+    {
+        if (!$this->isConfigured()) {
+            return null;
+        }
+
+        $accountsList = !empty($accountNames) ? implode(', ', $accountNames) : 'Efectivo/Cartera, Qik, Popular, Banreservas, BHD';
+        $categoriesList = !empty($categoryNames) ? implode(', ', $categoryNames) : 'Alimentación, Supermercado, Salud, Transporte, Servicios, Entretenimiento, Educación, Compras';
+
+        $systemPrompt = <<<PROMPT
+Eres un asistente que convierte órdenes en lenguaje natural (escritas o dictadas por voz) en transacciones financieras para República Dominicana.
+Cuentas del usuario disponibles: [{$accountsList}]
+Categorías disponibles: [{$categoriesList}]
+
+Texto del usuario: "{$text}"
+
+Responde ÚNICAMENTE con un JSON válido con esta estructura:
+{
+  "is_valid": true,
+  "merchant": "Nombre del comercio o concepto",
+  "amount": 500.00,
+  "currency": "DOP",
+  "type": "EXPENSE",
+  "suggested_category": "cat_alimentacion",
+  "suggested_account": "Cartera",
+  "date": "YYYY-MM-DD",
+  "note": "Texto descriptivo limpio"
+}
+
+Reglas:
+- Si el usuario dice "ayer", calcula la fecha de ayer.
+- "type" es "EXPENSE", "INCOME" o "TRANSFER".
+- "currency" por defecto es "DOP".
+PROMPT;
+
+        try {
+            $response = Http::timeout(10)
+                ->withHeaders(['Content-Type' => 'application/json'])
+                ->post("{$this->baseUrl}?key={$this->apiKey}", [
+                    'contents' => [
+                        ['parts' => [['text' => $systemPrompt]]],
+                    ],
+                    'generationConfig' => [
+                        'responseMimeType' => 'application/json',
+                        'temperature' => 0.1,
+                    ],
+                ]);
+
+            if (!$response->successful()) {
+                return null;
+            }
+
+            $jsonText = $response->json('candidates.0.content.parts.0.text');
+            if (empty($jsonText)) {
+                return null;
+            }
+
+            $parsed = json_decode($jsonText, true);
+            if (!is_array($parsed) || empty($parsed['is_valid']) || empty($parsed['amount'])) {
+                return null;
+            }
+
+            return $parsed;
+        } catch (\Throwable $e) {
+            Log::error('GeminiAiService parseNaturalLanguage exception: ' . $e->getMessage());
+            return null;
+        }
+    }
+}
