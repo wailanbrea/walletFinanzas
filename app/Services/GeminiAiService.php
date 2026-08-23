@@ -260,4 +260,100 @@ PROMPT;
             return null;
         }
     }
+
+    /**
+     * Chat conversacional financiero enriquecido con el estado y movimientos del usuario.
+     */
+    public function chat(array $messages, array $financialContext = []): ?array
+    {
+        if (!$this->isConfigured()) {
+            return null;
+        }
+
+        $accountsJson = json_encode($financialContext['accounts'] ?? [], JSON_UNESCAPED_UNICODE);
+        $monthStatsJson = json_encode($financialContext['month_stats'] ?? [], JSON_UNESCAPED_UNICODE);
+        $recentTxJson = json_encode($financialContext['recent_transactions'] ?? [], JSON_UNESCAPED_UNICODE);
+        $categoriesJson = json_encode($financialContext['categories'] ?? [], JSON_UNESCAPED_UNICODE);
+        $currentDate = $financialContext['current_date'] ?? date('Y-m-d');
+
+        $systemPrompt = <<<PROMPT
+Eres el Asistente Financiero Inteligente de Wallet Finanzas para República Dominicana.
+Tu objetivo es responder con precisión, empatía y claridad sobre las finanzas del usuario, generar tablas comparativas, responder dudas contables y ayudar a registrar o auditar transacciones.
+
+CONTEXTO FINANCIERO DEL USUARIO:
+- Fecha actual: {$currentDate}
+- Cuentas y balances actuales: {$accountsJson}
+- Estadísticas y resumen del mes actual: {$monthStatsJson}
+- Categorías disponibles: {$categoriesJson}
+- Transacciones recientes del usuario: {$recentTxJson}
+
+INSTRUCCIONES DE RESPUESTA:
+1. Responde SIEMPRE en formato JSON válido con esta estructura:
+{
+  "reply_markdown": "Texto en formato Markdown bien estructurado (usa tablas en Markdown si te piden resúmenes, negritas, viñetas limpias)",
+  "action_drafts": [
+    {
+      "merchant": "Nombre del comercio",
+      "amount": 250.00,
+      "currency": "DOP",
+      "type": "EXPENSE",
+      "suggested_category": "cat_alimentacion",
+      "suggested_account": "Qik",
+      "date": "YYYY-MM-DD",
+      "note": "Nota explicativa"
+    }
+  ]
+}
+
+2. Si el usuario te pide registrar uno o varios gastos/ingresos/transferencias (ej: "Anota 300 de pizza y 150 de refresco con Qik"), crea las tarjetas de transacción correspondientes en "action_drafts".
+3. Si el usuario solo hace una pregunta informativa, de análisis o pide una tabla, "action_drafts" debe ser un array vacío [].
+4. Si te piden tablas de gastos, formatea la tabla en Markdown estándar con columnas claras (ej: | Categoría | Monto (DOP) | % del Total |).
+5. Mantén un tono profesional, claro, motivador y directo.
+PROMPT;
+
+        try {
+            $contents = [];
+            $contents[] = [
+                'parts' => [
+                    ['text' => $systemPrompt],
+                ],
+            ];
+
+            // Append chat history
+            foreach ($messages as $msg) {
+                $role = ($msg['role'] ?? 'user') === 'assistant' ? 'model' : 'user';
+                $text = (string) ($msg['content'] ?? '');
+                if (!empty($text)) {
+                    $contents[] = [
+                        'role' => $role,
+                        'parts' => [
+                            ['text' => $text],
+                        ],
+                    ];
+                }
+            }
+
+            $jsonText = $this->callGemini($contents, 25);
+            if (empty($jsonText)) {
+                return null;
+            }
+
+            $parsed = json_decode($jsonText, true);
+            if (!is_array($parsed) || empty($parsed['reply_markdown'])) {
+                // If it returned raw markdown string instead of JSON
+                return [
+                    'reply_markdown' => $jsonText,
+                    'action_drafts' => [],
+                ];
+            }
+
+            return [
+                'reply_markdown' => (string) $parsed['reply_markdown'],
+                'action_drafts' => is_array($parsed['action_drafts'] ?? null) ? $parsed['action_drafts'] : [],
+            ];
+        } catch (\Throwable $e) {
+            Log::error('GeminiAiService chat exception: ' . $e->getMessage());
+            return null;
+        }
+    }
 }

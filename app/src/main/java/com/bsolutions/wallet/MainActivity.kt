@@ -282,7 +282,8 @@ class MainActivity : FragmentActivity() {
                                 DashboardScreen(
                                     onOpenDrawer = { scope.launch { drawerState.open() } },
                                     onNavigateToNotifications = { navController.navigate("notifications") },
-                                    onNavigateToTransactions = { navController.navigate("transactions") }
+                                    onNavigateToTransactions = { navController.navigate("transactions") },
+                                    onNavigateToAiChat = { navController.navigate("ai_chat") }
                                 )
                             }
 
@@ -363,6 +364,11 @@ class MainActivity : FragmentActivity() {
                             }
                             composable("goals") {
                                 GoalsScreen(onOpenDrawer = openDrawer)
+                            }
+                            composable("ai_chat") {
+                                com.bsolutions.wallet.presentation.ai.AiChatScreen(
+                                    onNavigateBack = { navController.popBackStack() }
+                                )
                             }
                         }
                     }

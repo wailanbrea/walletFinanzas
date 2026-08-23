@@ -57,10 +57,11 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/email-candidates', [EmailCandidateController::class, 'index'])->middleware('wallet-abilities:wallet.read');
         Route::patch('/email-candidates/{candidate}', [EmailCandidateController::class, 'update'])->middleware('wallet-abilities:wallet.write');
 
-        // AI Vision & Natural Language Assistants
+        // AI Vision, Natural Language Assistants & Chat
         Route::prefix('ai')->middleware('throttle:30,1')->group(function (): void {
             Route::post('/receipt-scan', [\App\Http\Controllers\Api\V1\AiController::class, 'scanReceipt'])->middleware('wallet-abilities:wallet.write');
             Route::post('/parse-text', [\App\Http\Controllers\Api\V1\AiController::class, 'parseText'])->middleware('wallet-abilities:wallet.read');
+            Route::post('/chat', [\App\Http\Controllers\Api\V1\AiController::class, 'chat'])->middleware('wallet-abilities:wallet.read');
         });
 
         // Hermes receives only its own abilities; it must not use the app routes.

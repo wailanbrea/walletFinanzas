@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.Login
 import androidx.compose.material.icons.outlined.Logout
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.HorizontalDivider
@@ -114,6 +115,7 @@ val drawerItems = listOf(
     DrawerItem("debts", R.string.drawer_debts, Icons.Outlined.MonetizationOn, IconRed),
     DrawerItem("goals", R.string.drawer_goals, Icons.Outlined.TrackChanges, IconTeal),
     DrawerItem("email_connections", R.string.drawer_email_sync, Icons.Outlined.Email, IconBlue),
+    DrawerItem("ai_chat", R.string.nav_ai_chat, Icons.Outlined.AutoAwesome, IconTeal),
     // La importacion de CSV queda fuera del menu: no esta en uso y su via de guardado
     // es la unica que no encola para el servidor, asi que lo importado en un telefono no
     // llegaria a los demas. Se reactiva cuando esa via encole.

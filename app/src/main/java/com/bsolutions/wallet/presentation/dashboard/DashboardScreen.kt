@@ -115,6 +115,7 @@ fun DashboardScreen(
     onOpenDrawer: () -> Unit,
     onNavigateToNotifications: () -> Unit,
     onNavigateToTransactions: () -> Unit,
+    onNavigateToAiChat: () -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
     budgetsViewModel: BudgetsViewModel = hiltViewModel(),
     goalsViewModel: GoalsViewModel = hiltViewModel(),
@@ -304,6 +305,12 @@ fun DashboardScreen(
                             Icon(
                                 imageVector = Icons.Default.Notifications,
                                 contentDescription = stringResource(R.string.common_notifications)
+                            )
+                        }
+                        IconButton(onClick = onNavigateToAiChat) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = "Asistente IA"
                             )
                         }
                     },

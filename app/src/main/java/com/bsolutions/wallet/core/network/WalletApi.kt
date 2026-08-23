@@ -417,6 +417,11 @@ interface WalletApi {
     suspend fun parseNaturalText(
         @Body request: ParseTextRequest
     ): ApiEnvelope<ReceiptDraftDto>
+
+    @POST("ai/chat")
+    suspend fun chat(
+        @Body request: AiChatRequest
+    ): ApiEnvelope<AiChatResponseDto>
 }
 
 data class ReceiptDraftDto(
@@ -436,4 +441,19 @@ data class ReceiptDraftDto(
 data class ParseTextRequest(
     val text: String
 )
+
+data class AiChatMessageDto(
+    val role: String,
+    val content: String
+)
+
+data class AiChatRequest(
+    val messages: List<AiChatMessageDto>
+)
+
+data class AiChatResponseDto(
+    @SerializedName("reply_markdown") val replyMarkdown: String,
+    @SerializedName("action_drafts") val actionDrafts: List<ReceiptDraftDto> = emptyList()
+)
+
 

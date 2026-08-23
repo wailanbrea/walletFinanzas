@@ -33,4 +33,13 @@ class AiFinancialRepository @Inject constructor(
             Result.failure(e)
         }
     }
+
+    suspend fun chat(messages: List<com.bsolutions.wallet.core.network.AiChatMessageDto>): Result<com.bsolutions.wallet.core.network.AiChatResponseDto> {
+        return try {
+            val response = api.chat(com.bsolutions.wallet.core.network.AiChatRequest(messages = messages))
+            Result.success(response.data)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 }

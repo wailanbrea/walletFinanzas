@@ -111,4 +111,112 @@ class AiController extends Controller
             ],
         ]);
     }
+
+    /**
+     * Chat interactivo financiero con Gemini.
+     */
+    public function chat(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'messages' => ['required', 'array', 'min:1'],
+            'messages.*.role' => ['required', 'string', 'in:user,assistant,model'],
+            'messages.*.content' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $user = $request->user();
+
+        // 1. Cuentas del usuario
+        $accounts = $user->accounts()->where('is_deleted', false)->get(['id', 'name', 'type', 'balance', 'currency', 'card_last_four'])->toArray();
+
+        // 2. Estadísticas de este mes
+        $currentMonth = date('Y-m');
+        $monthlyTransactions = $user->transactions()
+            ->where('timestamp', 'LIKE', "{$currentMonth}%")
+            ->where('status', '!=', 'cancelled')
+            ->get();
+
+        $totalExpenses = $monthlyTransactions->where('type', 'EXPENSE')->sum('amount') / 100.0;
+        $totalIncomes = $monthlyTransactions->where('type', 'INCOME')->sum('amount') / 100.0;
+
+        $monthStats = [
+            'month' => $currentMonth,
+            'total_expenses_dop' => $totalExpenses,
+            'total_incomes_dop' => $totalIncomes,
+            'transactions_count' => $monthlyTransactions->count(),
+        ];
+
+        // 3. Transacciones recientes
+        $recentTransactions = $user->transactions()
+            ->with(['account:id,name', 'category:id,name'])
+            ->orderBy('timestamp', 'desc')
+            ->limit(40)
+            ->get()
+            ->map(function ($tx) {
+                return [
+                    'date' => substr($tx->timestamp, 0, 10),
+                    'description' => $tx->description,
+                    'amount' => $tx->amount / 100.0,
+                    'currency' => $tx->currency,
+                    'account' => $tx->account?->name ?? 'Cuenta',
+                    'category' => $tx->category?->name ?? 'Sin categoría',
+                    'type' => $tx->type ?? 'EXPENSE',
+                ];
+            })
+            ->toArray();
+
+        // 4. Categorías
+        $categories = \Illuminate\Support\Facades\DB::table('categories')
+            ->where(function ($q) use ($user) {
+                $q->where('user_id', $user->id)->orWhereNull('user_id');
+            })
+            ->where('is_deleted', false)
+            ->pluck('name', 'id')
+            ->toArray();
+
+        $financialContext = [
+            'current_date' => date('Y-m-d'),
+            'accounts' => $accounts,
+            'month_stats' => $monthStats,
+            'recent_transactions' => $recentTransactions,
+            'categories' => $categories,
+        ];
+
+        $chatResponse = $this->gemini->chat($validated['messages'], $financialContext);
+
+        if ($chatResponse === null) {
+            return response()->json([
+                'message' => 'El asistente de IA no pudo procesar la consulta en este momento.',
+                'code' => 'ai_chat_error',
+            ], 503);
+        }
+
+        // Formatear borradores de transacción sugeridos
+        $formattedDrafts = [];
+        foreach ($chatResponse['action_drafts'] ?? [] as $draft) {
+            $matchedAccountId = null;
+            if (!empty($draft['suggested_account'])) {
+                $matched = $user->accounts()->where('name', 'LIKE', '%' . $draft['suggested_account'] . '%')->first();
+                $matchedAccountId = $matched?->id;
+            }
+
+            $formattedDrafts[] = [
+                'merchant' => $draft['merchant'] ?? '',
+                'amount' => (int) round(($draft['amount'] ?? 0) * 100),
+                'amount_decimal' => (float) ($draft['amount'] ?? 0),
+                'currency' => $draft['currency'] ?? 'DOP',
+                'type' => $draft['type'] ?? 'EXPENSE',
+                'date' => $draft['date'] ?? date('Y-m-d'),
+                'category_id' => $draft['suggested_category'] ?? 'cat_otros',
+                'account_id' => $matchedAccountId,
+                'note' => $draft['note'] ?? $draft['merchant'] ?? '',
+            ];
+        }
+
+        return response()->json([
+            'data' => [
+                'reply_markdown' => $chatResponse['reply_markdown'],
+                'action_drafts' => $formattedDrafts,
+            ],
+        ]);
+    }
 }
