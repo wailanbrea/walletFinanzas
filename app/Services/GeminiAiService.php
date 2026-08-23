@@ -14,7 +14,7 @@ class GeminiAiService
     public function __construct(?string $apiKey = null, ?string $model = null)
     {
         $this->apiKey = $apiKey ?? (string) config('services.gemini.api_key', '');
-        $this->model = $model ?? (string) config('services.gemini.model', 'gemini-1.5-flash');
+        $this->model = $model ?? (string) config('services.gemini.model', 'gemini-flash-latest');
         $this->baseUrl = "https://generativelanguage.googleapis.com/v1beta/models/{$this->model}:generateContent";
     }
 
