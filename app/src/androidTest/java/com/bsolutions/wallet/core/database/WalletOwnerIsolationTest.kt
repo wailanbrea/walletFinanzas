@@ -288,6 +288,8 @@ class WalletOwnerIsolationTest {
 private class IsolationSessionStore : WalletSessionStore {
     override val token: String? = null
     override val user: AuthUser? = null
-    override fun save(token: String, user: AuthUser) = Unit
+    override val rememberSession: Boolean = true
+    override val userFlow: kotlinx.coroutines.flow.StateFlow<AuthUser?> = kotlinx.coroutines.flow.MutableStateFlow(null)
+    override fun save(token: String, user: AuthUser, rememberSession: Boolean) = Unit
     override fun clear() = Unit
 }

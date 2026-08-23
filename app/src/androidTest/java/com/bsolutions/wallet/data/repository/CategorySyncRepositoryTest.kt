@@ -268,15 +268,21 @@ class CategorySyncRepositoryTest {
 private class CategorySyncSessionStore : WalletSessionStore {
     override var token: String? = "test-token"
     override var user: AuthUser? = AuthUser("1", "test@example.com")
+    override var rememberSession: Boolean = true
+    private val _userFlow = kotlinx.coroutines.flow.MutableStateFlow(user)
+    override val userFlow: kotlinx.coroutines.flow.StateFlow<AuthUser?> = _userFlow
 
-    override fun save(token: String, user: AuthUser) {
+    override fun save(token: String, user: AuthUser, rememberSession: Boolean) {
         this.token = token
         this.user = user
+        this.rememberSession = rememberSession
+        _userFlow.value = user
     }
 
     override fun clear() {
         token = null
         user = null
+        _userFlow.value = null
     }
 }
 
