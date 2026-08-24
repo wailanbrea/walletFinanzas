@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -53,14 +54,20 @@ class AiAssistantViewModel @Inject constructor(
     private val categoryRepository: CategoryRepository
 ) : ViewModel() {
 
+    val accounts: StateFlow<List<Account>> = accountRepository.getAccounts()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val categories: StateFlow<List<Category>> = categoryRepository.getCategories()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     private val _uiState = MutableStateFlow(AiAssistantUiState())
     val uiState: StateFlow<AiAssistantUiState> = combine(
         _uiState,
-        accountRepository.getAccounts(),
-        categoryRepository.getCategories()
-    ) { state, accounts, categories ->
-        state.copy(accounts = accounts, categories = categories)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiAssistantUiState())
+        accounts,
+        categories
+    ) { state, accs, cats ->
+        state.copy(accounts = accs, categories = cats)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, AiAssistantUiState())
 
     fun scanReceipt(imageBytes: ByteArray) {
         viewModelScope.launch {
@@ -72,7 +79,9 @@ class AiAssistantViewModel @Inject constructor(
             )
             val result = aiRepository.scanReceipt(imageBytes)
             result.onSuccess { dto ->
-                val draft = mapDtoToDraft(dto, _uiState.value.accounts, _uiState.value.categories)
+                val currentAccounts = accounts.value.ifEmpty { accountRepository.getAccounts().first() }
+                val currentCategories = categories.value.ifEmpty { categoryRepository.getCategories().first() }
+                val draft = mapDtoToDraft(dto, currentAccounts, currentCategories)
                 _uiState.value = _uiState.value.copy(
                     isProcessing = false,
                     processingMessage = null,
@@ -99,7 +108,9 @@ class AiAssistantViewModel @Inject constructor(
             )
             val result = aiRepository.parseNaturalText(text)
             result.onSuccess { dto ->
-                val draft = mapDtoToDraft(dto, _uiState.value.accounts, _uiState.value.categories)
+                val currentAccounts = accounts.value.ifEmpty { accountRepository.getAccounts().first() }
+                val currentCategories = categories.value.ifEmpty { categoryRepository.getCategories().first() }
+                val draft = mapDtoToDraft(dto, currentAccounts, currentCategories)
                 _uiState.value = _uiState.value.copy(
                     isProcessing = false,
                     processingMessage = null,
@@ -118,12 +129,12 @@ class AiAssistantViewModel @Inject constructor(
     fun confirmAndSaveDraft(draft: TransactionDraft) {
         viewModelScope.launch {
             try {
-                val accounts = _uiState.value.accounts
-                val categories = _uiState.value.categories
+                val currentAccounts = accounts.value.ifEmpty { accountRepository.getAccounts().first() }
+                val currentCategories = categories.value.ifEmpty { categoryRepository.getCategories().first() }
 
-                val targetAccount = accounts.firstOrNull { it.id == draft.accountId }
-                    ?: accounts.firstOrNull { it.name.contains("cartera", ignoreCase = true) || it.name.contains("efectivo", ignoreCase = true) }
-                    ?: accounts.firstOrNull()
+                val targetAccount = currentAccounts.firstOrNull { it.id == draft.accountId }
+                    ?: currentAccounts.firstOrNull { it.name.contains("cartera", ignoreCase = true) || it.name.contains("efectivo", ignoreCase = true) }
+                    ?: currentAccounts.firstOrNull()
 
                 if (targetAccount == null) {
                     _uiState.value = _uiState.value.copy(
@@ -132,9 +143,9 @@ class AiAssistantViewModel @Inject constructor(
                     return@launch
                 }
 
-                val targetCategory = categories.firstOrNull { it.id == draft.categoryId }
-                    ?: categories.firstOrNull { it.name.equals(draft.categoryId, ignoreCase = true) }
-                    ?: categories.firstOrNull()
+                val targetCategory = currentCategories.firstOrNull { it.id == draft.categoryId }
+                    ?: currentCategories.firstOrNull { it.name.equals(draft.categoryId, ignoreCase = true) }
+                    ?: currentCategories.firstOrNull()
 
                 val transaction = Transaction(
                     id = UUID.randomUUID().toString(),

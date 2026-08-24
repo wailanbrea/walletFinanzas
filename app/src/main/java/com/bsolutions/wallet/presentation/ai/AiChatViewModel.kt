@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -42,10 +43,10 @@ class AiChatViewModel @Inject constructor(
 ) : ViewModel() {
 
     val accounts: StateFlow<List<Account>> = accountRepository.getAccounts()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val categories: StateFlow<List<Category>> = categoryRepository.getCategories()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(
         listOf(
@@ -111,12 +112,14 @@ class AiChatViewModel @Inject constructor(
     fun confirmDraft(messageId: String, draft: ReceiptDraftDto) {
         viewModelScope.launch {
             try {
-                val accountList = accounts.value
-                val categoryList = categories.value
+                val accountList = accounts.value.ifEmpty { accountRepository.getAccounts().first() }
+                val categoryList = categories.value.ifEmpty { categoryRepository.getCategories().first() }
 
                 val targetAccount = (if (!draft.accountId.isNullOrBlank()) {
                     accountList.find { it.id == draft.accountId }
-                } else null) ?: accountList.firstOrNull()
+                } else null)
+                    ?: accountList.find { it.name.contains("cartera", ignoreCase = true) || it.name.contains("efectivo", ignoreCase = true) }
+                    ?: accountList.firstOrNull()
 
                 if (targetAccount == null) {
                     _statusMessage.value = "Crea una cuenta bancaria antes de guardar."

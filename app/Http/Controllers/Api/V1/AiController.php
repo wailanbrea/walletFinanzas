@@ -128,15 +128,24 @@ class AiController extends Controller
         // 1. Cuentas del usuario
         $accounts = $user->accounts()->where('is_deleted', false)->get(['id', 'name', 'type', 'balance', 'currency', 'card_last_four'])->toArray();
 
-        // 2. Estadísticas de este mes
+        // 2. Categorías
+        $categories = \Illuminate\Support\Facades\DB::table('categories')
+            ->where(function ($q) use ($user) {
+                $q->where('user_id', $user->id)->orWhereNull('user_id');
+            })
+            ->where('is_deleted', false)
+            ->pluck('name', 'id')
+            ->toArray();
+
+        // 3. Estadísticas de este mes
         $currentMonth = date('Y-m');
         $monthlyTransactions = $user->transactions()
-            ->where('timestamp', 'LIKE', "{$currentMonth}%")
+            ->where('occurred_at', 'LIKE', "{$currentMonth}%")
             ->where('status', '!=', 'cancelled')
             ->get();
 
-        $totalExpenses = $monthlyTransactions->where('type', 'EXPENSE')->sum('amount') / 100.0;
-        $totalIncomes = $monthlyTransactions->where('type', 'INCOME')->sum('amount') / 100.0;
+        $totalExpenses = $monthlyTransactions->filter(fn ($t) => $t->amount < 0)->sum(fn ($t) => abs($t->amount)) / 100.0;
+        $totalIncomes = $monthlyTransactions->filter(fn ($t) => $t->amount > 0)->sum(fn ($t) => abs($t->amount)) / 100.0;
 
         $monthStats = [
             'month' => $currentMonth,
@@ -145,32 +154,24 @@ class AiController extends Controller
             'transactions_count' => $monthlyTransactions->count(),
         ];
 
-        // 3. Transacciones recientes
+        // 4. Transacciones recientes
         $recentTransactions = $user->transactions()
-            ->with(['account:id,name', 'category:id,name'])
-            ->orderBy('timestamp', 'desc')
+            ->with(['account:id,name'])
+            ->orderBy('occurred_at', 'desc')
             ->limit(40)
             ->get()
-            ->map(function ($tx) {
+            ->map(function ($tx) use ($categories) {
+                $categoryName = $categories[$tx->category_id] ?? 'Sin categoría';
                 return [
-                    'date' => substr($tx->timestamp, 0, 10),
+                    'date' => substr((string) $tx->occurred_at, 0, 10),
                     'description' => $tx->description,
-                    'amount' => $tx->amount / 100.0,
+                    'amount' => abs($tx->amount) / 100.0,
                     'currency' => $tx->currency,
                     'account' => $tx->account?->name ?? 'Cuenta',
-                    'category' => $tx->category?->name ?? 'Sin categoría',
-                    'type' => $tx->type ?? 'EXPENSE',
+                    'category' => $categoryName,
+                    'type' => $tx->amount >= 0 ? 'INCOME' : 'EXPENSE',
                 ];
             })
-            ->toArray();
-
-        // 4. Categorías
-        $categories = \Illuminate\Support\Facades\DB::table('categories')
-            ->where(function ($q) use ($user) {
-                $q->where('user_id', $user->id)->orWhereNull('user_id');
-            })
-            ->where('is_deleted', false)
-            ->pluck('name', 'id')
             ->toArray();
 
         $financialContext = [
