@@ -54,6 +54,7 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/email-connections/{provider}/authorization-url', [EmailConnectionController::class, 'authorizationUrl'])->middleware('wallet-abilities:wallet.write');
         Route::post('/email-connections/{provider}/sync', [EmailConnectionController::class, 'sync'])->middleware('wallet-abilities:wallet.write');
         Route::get('/email-connections/{provider}/sync-runs/{run}', [EmailConnectionController::class, 'syncRun'])->middleware('wallet-abilities:wallet.read');
+        Route::delete('/email-connections/{provider}', [EmailConnectionController::class, 'destroy'])->middleware('wallet-abilities:wallet.delete');
         Route::get('/email-candidates', [EmailCandidateController::class, 'index'])->middleware('wallet-abilities:wallet.read');
         Route::patch('/email-candidates/{candidate}', [EmailCandidateController::class, 'update'])->middleware('wallet-abilities:wallet.write');
 

@@ -396,4 +396,23 @@ class FinancialEmailExtractorTest extends TestCase
         $this->assertSame('8324', $result['card_last_four']);
         $this->assertSame('Servicios', $result['category_suggestion']);
     }
+
+    public function test_it_extracts_qik_transaction_with_security_disclaimer_footer(): void
+    {
+        $snippet = "¡Hola WAILAN DANIEL BREA NUÑEZ! | Tarjeta 53*************8324 | Se hizo una transacción de RD$ 124.95 en SM NACIONAL LOPE DE VE con tu tarjeta crédito Qik que termina en 53*************8324 | Localidad | SM NACIONAL LOPE DE VE | Fecha y hora | 08-23-2026 05:21 PM (AST) | Monto | RD$ 124.95 | Balance Disponible | RD$ 83,794.36 | En Qik tenemos el compromiso de prevenir correos electrónicos fraudulentos. Nunca te solicitaremos datos personales o financieros como cédula, contraseña, número de tarjeta de crédito, fecha de vencimiento y código de seguridad mediante enlaces al correo electrónico o llamadas telefónicas.";
+
+        $result = $this->extractor->extract(
+            ' Usaste tu tarjeta de crédito Qik ',
+            $snippet,
+            null
+        );
+
+        $this->assertNotNull($result);
+        $this->assertSame('SM NACIONAL LOPE DE VE', $result['merchant']);
+        $this->assertSame(12495, $result['amount']);
+        $this->assertSame('DOP', $result['currency']);
+        $this->assertSame('8324', $result['card_last_four']);
+        $this->assertSame('Alimentación', $result['category_suggestion']);
+        $this->assertSame('expense', $result['direction']);
+    }
 }

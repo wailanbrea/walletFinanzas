@@ -28,7 +28,15 @@ class FinancialEmailExtractor
 
     public function __construct(?GeminiAiService $aiService = null)
     {
-        $this->aiService = $aiService ?? (app()->bound(GeminiAiService::class) ? app(GeminiAiService::class) : null);
+        if ($aiService !== null) {
+            $this->aiService = $aiService;
+        } else {
+            try {
+                $this->aiService = app(GeminiAiService::class);
+            } catch (\Throwable) {
+                $this->aiService = null;
+            }
+        }
     }
 
     public function extract(?string $subject, ?string $snippet, mixed $occurredAt): ?array
@@ -219,10 +227,24 @@ class FinancialEmailExtractor
     public function isDefiniteNonTransaction(?string $subject, ?string $snippet): bool
     {
         $text = trim(($subject ?? '').' '.($snippet ?? ''));
+        $hasExecution = $this->hasExecutionPhrase($text);
 
-        $hardNegative = preg_match('/\b(?:programad[ao]|pr[oó]ximo pago|pago futuro|renovaci[oó]n futura|recordatorio|payment due|pago m[ií]nimo|saldo pendiente|budget reached|presupuesto alcanzado|declinad[ao]|rechazad[ao]|cancelad[ao]|pendiente|pending|declined|rejected|estado de cuenta|balance alert|alerta de saldo|l[ií]mite disponible|aumentamos (?:el |tu |su )?l[ií]mite|cambio de l[ií]mite|preaprob(?:ad[ao]|aci[oó]n)|c[oó]digo (?:de seguridad|otp|de un solo uso)|clave otp|tarjeta (?:activada|bloqueada|desbloqueada|vencida))\b/iu', $text) === 1;
-        if ($hardNegative) {
-            return true;
+        // Si tiene una frase clara de ejecución (ej. "Se hizo una transacción", "Usaste tu tarjeta", "Compra aprobada"),
+        // no debe ser descartado por advertencias de seguridad o disclaimers en el pie de página.
+        $hardNegativePatterns = [
+            '/\b(?:programad[ao]|pr[oó]ximo pago|pago futuro|renovaci[oó]n futura|payment due|pago m[ií]nimo|saldo pendiente|budget reached|presupuesto alcanzado|declinad[ao]|rechazad[ao]|cancelad[ao]|declined|rejected|estado de cuenta|balance alert|alerta de saldo|aumentamos (?:el |tu |su )?l[ií]mite|cambio de l[ií]mite|preaprob(?:ad[ao]|aci[oó]n)|tarjeta (?:activada|bloqueada|desbloqueada|vencida))\b/iu',
+            '/\b(?:tu|su)\s+c[oó]digo\s+(?:de\s+seguridad|otp|de\s+verificaci[oó]n)\s+(?:es|para)\b/iu',
+            '/\b(?:clave\s+din[aá]mica|c[oó]digo\s+otp|c[oó]digo\s+de\s+un\s+solo\s+uso)\s*[:=]?\s*\d{4,8}\b/iu',
+        ];
+
+        if (! $hasExecution) {
+            $hardNegativePatterns[] = '/\b(?:pendiente|pending|recordatorio)\b/iu';
+        }
+
+        foreach ($hardNegativePatterns as $pattern) {
+            if (preg_match($pattern, $text) === 1) {
+                return true;
+            }
         }
 
         $promotion = preg_match('/\b(?:oferta|promoci[oó]n|publicidad|newsletter|cashback|devoluci[oó]n de hasta|tope de devoluci[oó]n|monto m[ií]nimo|precio desde|preaprob(?:ad[ao]|aci[oó]n))\b/iu', $text) === 1;
@@ -231,7 +253,7 @@ class FinancialEmailExtractor
 
         // Muchos bancos agregan un pie promocional a un consumo real. Solo manda el
         // lenguaje promocional cuando el aviso no contiene una ejecucion definitiva.
-        return $promotion && ($promotionalSubject || $offerStructure || ! $this->hasExecutionPhrase($text));
+        return $promotion && ($promotionalSubject || $offerStructure || ! $hasExecution);
     }
 
     private function merchant(string $text): ?string
