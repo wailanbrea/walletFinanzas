@@ -118,15 +118,33 @@ class AiAssistantViewModel @Inject constructor(
     fun confirmAndSaveDraft(draft: TransactionDraft) {
         viewModelScope.launch {
             try {
+                val accounts = _uiState.value.accounts
+                val categories = _uiState.value.categories
+
+                val targetAccount = accounts.firstOrNull { it.id == draft.accountId }
+                    ?: accounts.firstOrNull { it.name.contains("cartera", ignoreCase = true) || it.name.contains("efectivo", ignoreCase = true) }
+                    ?: accounts.firstOrNull()
+
+                if (targetAccount == null) {
+                    _uiState.value = _uiState.value.copy(
+                        error = "No tienes ninguna cuenta creada para guardar el movimiento."
+                    )
+                    return@launch
+                }
+
+                val targetCategory = categories.firstOrNull { it.id == draft.categoryId }
+                    ?: categories.firstOrNull { it.name.equals(draft.categoryId, ignoreCase = true) }
+                    ?: categories.firstOrNull()
+
                 val transaction = Transaction(
                     id = UUID.randomUUID().toString(),
-                    accountId = draft.accountId,
+                    accountId = targetAccount.id,
                     amount = draft.amount,
                     type = draft.type,
-                    categoryId = draft.categoryId,
+                    categoryId = targetCategory?.id ?: "",
                     date = draft.dateEpoch,
                     note = draft.note.ifBlank { draft.merchant },
-                    currency = draft.currency
+                    currency = targetAccount.currency
                 )
                 transactionRepository.addTransactionWithBalance(transaction)
                 _uiState.value = _uiState.value.copy(draft = null, error = null)
@@ -154,13 +172,13 @@ class AiAssistantViewModel @Inject constructor(
         // Encontrar cuenta sugerida
         val matchedAccount = accounts.firstOrNull { it.id == dto.accountId }
             ?: accounts.firstOrNull { !dto.cardLastFour.isNullOrBlank() && it.cardLastFour == dto.cardLastFour }
+            ?: accounts.firstOrNull { it.name.contains("cartera", ignoreCase = true) || it.name.contains("efectivo", ignoreCase = true) }
             ?: accounts.firstOrNull { it.currency == dto.currency }
             ?: accounts.firstOrNull()
 
         // Encontrar categoría sugerida
         val matchedCategory = categories.firstOrNull { it.id == dto.categoryId }
             ?: categories.firstOrNull { it.name.contains(dto.categoryId, ignoreCase = true) }
-            ?: categories.firstOrNull { it.id == "cat_otros" }
             ?: categories.firstOrNull()
 
         val parsedDate = try {
@@ -169,13 +187,15 @@ class AiAssistantViewModel @Inject constructor(
             System.currentTimeMillis()
         }
 
+        val targetCurrency = matchedAccount?.currency ?: "DOP"
+
         return TransactionDraft(
-            merchant = dto.merchant,
+            merchant = dto.merchant.ifBlank { "Ingreso / Gasto" },
             amount = dto.amount,
-            currency = dto.currency,
+            currency = targetCurrency,
             type = if (dto.type.equals("INCOME", ignoreCase = true)) "INCOME" else "EXPENSE",
             dateEpoch = parsedDate,
-            categoryId = matchedCategory?.id ?: "cat_otros",
+            categoryId = matchedCategory?.id ?: "",
             accountId = matchedAccount?.id ?: "",
             note = dto.note ?: dto.merchant,
             confidence = dto.confidence

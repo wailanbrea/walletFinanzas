@@ -48,6 +48,9 @@ class WalletApp : Application(), Configuration.Provider, ImageLoaderFactory {
     @Inject
     lateinit var bankNotificationRepository: Provider<com.bsolutions.wallet.data.repository.BankNotificationRepository>
 
+    @Inject
+    lateinit var autoBookMultiEvidence: Provider<com.bsolutions.wallet.domain.detectedmovements.AutoBookMultiEvidenceUseCase>
+
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Actividades visibles. De 0 a 1 es el momento en que la app pasa a primer plano. */
@@ -108,6 +111,10 @@ class WalletApp : Application(), Configuration.Provider, ImageLoaderFactory {
                 applicationScope.launch {
                     runCatching { syncConnectedEmailAccounts.get().invoke() }
                     runCatching { bankNotificationRepository.get().reconcileCapturedNotices() }
+                    // Registra los movimientos con múltiples evidencias: antes solo
+                    // corría en la pantalla de movimientos, así que un consumo con
+                    // varias evidencias quedaba esperando un toque del usuario.
+                    runCatching { autoBookMultiEvidence.get().execute() }
                 }
             }
 

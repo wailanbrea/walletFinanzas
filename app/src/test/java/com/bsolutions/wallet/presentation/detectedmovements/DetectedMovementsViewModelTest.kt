@@ -1,6 +1,7 @@
 package com.bsolutions.wallet.presentation.detectedmovements
 
 import com.bsolutions.wallet.core.database.WalletOwnerScope
+import com.bsolutions.wallet.domain.detectedmovements.AutoBookMultiEvidenceUseCase
 import com.bsolutions.wallet.domain.email.SyncConnectedEmailAccounts
 import com.bsolutions.wallet.core.common.CategoryRuleRepository
 import com.bsolutions.wallet.core.network.UsdDopRateService
@@ -204,7 +205,16 @@ private class Fixture {
         bankNotificationRepository = null,
         categoryRules = categoryRules,
         usdDopRateService = UsdDopRateService(null),
-        syncConnectedEmailAccounts = SyncConnectedEmailAccounts(emailRepository)
+        syncConnectedEmailAccounts = SyncConnectedEmailAccounts(emailRepository),
+        autoBookMultiEvidence = AutoBookMultiEvidenceUseCase(
+            detectedMovementRepository = repository,
+            accountRepository = accountRepository,
+            categoryRepository = categoryRepository,
+            transactionRepository = transactionRepository,
+            emailConnectionsRepository = emailRepository,
+            ownerScope = ownerScope,
+            categoryRules = categoryRules
+        )
     ).also { it.nowMillisProvider = { nowMillis } }
 
     suspend fun seedPending(id: String, occurredAt: String) {

@@ -107,7 +107,8 @@ class DetectedMovementsViewModel @Inject constructor(
     private val bankNotificationRepository: BankNotificationRepository? = null,
     private val categoryRules: CategoryRuleRepository = EmptyCategoryRules,
     private val usdDopRateService: UsdDopRateService,
-    private val syncConnectedEmailAccounts: SyncConnectedEmailAccounts
+    private val syncConnectedEmailAccounts: SyncConnectedEmailAccounts,
+    private val autoBookMultiEvidence: com.bsolutions.wallet.domain.detectedmovements.AutoBookMultiEvidenceUseCase
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(DetectedMovementsUiState())
     val uiState: StateFlow<DetectedMovementsUiState> = _uiState.asStateFlow()
@@ -161,61 +162,11 @@ class DetectedMovementsViewModel @Inject constructor(
     }
 
     private suspend fun autoBookMultiEvidenceMovements() {
-        runCatching {
-            val ownerId = ownerScope.currentOwnerId()
-            val movements = detectedMovementRepository.getAllMovements(ownerId)
-            val groups = movements.toActionableGroups().filter {
-                it.root.status == "PENDING" && !it.isPossibleDuplicate && it.evidence.size >= 2
-            }
-            if (groups.isEmpty()) return
-            // book() resuelve cuenta y categoria contra _uiState, asi que registrar antes
-            // de que el estado se llene falla siempre. Es lo que pasaba corriendo esto solo
-            // en el init: se ejecutaba contra un estado vacio y no registraba nada.
-            if (_uiState.value.accounts.isEmpty() || _uiState.value.categories.isEmpty()) return
-            val accounts = accountRepository.getAccounts().first()
-            val categories = categoryRepository.getCategories().first()
-            val customRules = categoryRules.rules.first()
-
-            for (group in groups) {
-                val root = group.root
-                val amount = root.amountMinor ?: continue
-                // Solo se registra solo cuando se sabe a que cuenta va. Antes, si los
-                // cuatro digitos no cuadraban con ninguna, se cogia la primera de la lista:
-                // el movimiento acababa en una cuenta que no era, sin avisar, y descuadraba
-                // dos saldos de una vez. Sin cuenta identificada se queda pendiente, que es
-                // un toque, no una correccion.
-                val account = accounts.firstOrNull { acc ->
-                    root.last4Digits != null && acc.cardLastFour == root.last4Digits
-                } ?: continue
-
-                val targetText = root.merchant ?: root.title
-                // categoryIdFor y no inferCategoryId: el primero mira tus reglas propias
-                // antes que las integradas. Con inferCategoryId, apuntar "boxpaq -> Amazon"
-                // en Reglas de categorias no servia de nada por esta via, que es
-                // precisamente la que registra sin preguntar.
-                // Otros y no Alimentacion cuando no se reconoce el comercio. Un consumo
-                // sin identificar no es comida: WWW.BRAVE.COM entro como Alimentacion solo
-                // porque era el valor por defecto, y un dato inventado con confianza es
-                // peor que uno vacio, porque nadie va a ir a revisarlo.
-                val catId = root.suggestedCategoryId
-                    ?: ExpenseCategorizer.categoryIdFor(targetText, categories, customRules)
-                    ?: "cat_otros"
-
-                val category = categories.firstOrNull { it.id == catId }
-                    ?: categories.firstOrNull { it.id == "cat_otros" }
-                    ?: categories.firstOrNull() ?: continue
-
-                val request = DetectedMovementBookingRequest(
-                    canonicalId = root.canonicalId ?: root.id,
-                    accountId = account.id,
-                    categoryId = category.id,
-                    amountMinor = amount,
-                    direction = root.direction,
-                    occurredAt = root.occurredAt
-                )
-                book(request)
-            }
-        }
+        // El registro automático de movimientos con múltiples evidencias se delega en
+        // el use case compartido, que también corre en el worker periódico y al abrir
+        // la app. Antes este método solo corría aquí, así que un consumo con varias
+        // evidencias quedaba esperando un toque del usuario.
+        runCatching { autoBookMultiEvidence.execute(_uiState.value.currentUsdDopRateMicros) }
     }
 
     fun refresh() {

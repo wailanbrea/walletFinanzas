@@ -231,8 +231,9 @@ Responde ÚNICAMENTE con un JSON válido con esta estructura:
 
 Reglas:
 - Si el usuario dice "ayer", calcula la fecha de ayer.
-- "type" es "EXPENSE", "INCOME" o "TRANSFER".
-- "currency" por defecto es "DOP".
+- "type": Usa "INCOME" si dice "ingreso", "cobré", "me pagaron", "gané", "recibí", "depósito"; usa "EXPENSE" para gastos, pagos o compras; "TRANSFER" para transferencias.
+- "suggested_account": Si menciona "cartera", "efectivo" o "bolsillo", asigna "Cartera".
+- "currency": Por defecto "DOP" salvo que mencione explícitamente "dólares" o "USD".
 PROMPT;
 
         try {
@@ -305,10 +306,10 @@ INSTRUCCIONES DE RESPUESTA:
   ]
 }
 
-2. Si el usuario te pide registrar uno o varios gastos/ingresos/transferencias (ej: "Anota 300 de pizza y 150 de refresco con Qik"), crea las tarjetas de transacción correspondientes en "action_drafts".
+2. Si el usuario te pide registrar uno o varios gastos/ingresos/transferencias (ej: "Anota 300 de pizza con Qik" o "Agrega un ingreso de 100 pesos a mi cartera"), crea las tarjetas de transacción correspondientes en "action_drafts" especificando correctamente "type" ("INCOME" para ingresos, "EXPENSE" para gastos), "suggested_account" ("Cartera" si dice cartera/efectivo), "currency": "DOP" y el monto.
 3. Si el usuario solo hace una pregunta informativa, de análisis o pide una tabla, "action_drafts" debe ser un array vacío [].
 4. Si te piden tablas de gastos, formatea la tabla en Markdown estándar con columnas claras (ej: | Categoría | Monto (DOP) | % del Total |).
-5. Mantén un tono profesional, claro, motivador y directo.
+5. Mantén un tono profesional, claro, motivador y directo. Explica brevemente en tu respuesta que has preparado la tarjeta para que el usuario pueda confirmarla y guardarla en su cuenta.
 PROMPT;
 
         try {

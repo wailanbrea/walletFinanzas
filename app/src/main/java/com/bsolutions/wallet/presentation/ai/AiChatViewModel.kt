@@ -1,4 +1,4 @@
-﻿package com.bsolutions.wallet.presentation.ai
+package com.bsolutions.wallet.presentation.ai
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -133,15 +133,19 @@ class AiChatViewModel @Inject constructor(
                     System.currentTimeMillis()
                 }
 
+                val targetCategoryId = targetCategory?.id
+                    ?: categoryList.firstOrNull()?.id
+                    ?: ""
+
                 val transaction = Transaction(
                     id = UUID.randomUUID().toString(),
                     accountId = targetAccount.id,
                     amount = draft.amount,
                     type = if (draft.type.equals("INCOME", ignoreCase = true)) "INCOME" else "EXPENSE",
-                    categoryId = targetCategory?.id ?: "cat_otros",
+                    categoryId = targetCategoryId,
                     date = parsedDate,
-                    note = draft.note ?: draft.merchant,
-                    currency = draft.currency
+                    note = (draft.note ?: draft.merchant).ifBlank { "Movimiento por Asistente IA" },
+                    currency = targetAccount.currency
                 )
 
                 transactionRepository.addTransactionWithBalance(transaction)

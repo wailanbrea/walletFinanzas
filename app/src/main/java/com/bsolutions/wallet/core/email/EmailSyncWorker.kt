@@ -16,7 +16,8 @@ class EmailSyncWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val session: WalletSessionStore,
     private val syncConnectedEmailAccounts: SyncConnectedEmailAccounts,
-    private val bankNotificationRepository: com.bsolutions.wallet.data.repository.BankNotificationRepository
+    private val bankNotificationRepository: com.bsolutions.wallet.data.repository.BankNotificationRepository,
+    private val autoBookMultiEvidence: com.bsolutions.wallet.domain.detectedmovements.AutoBookMultiEvidenceUseCase
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -25,6 +26,10 @@ class EmailSyncWorker @AssistedInject constructor(
         return try {
             val sweep = syncConnectedEmailAccounts()
             runCatching { bankNotificationRepository.reconcileCapturedNotices() }
+            // Registra los movimientos con múltiples evidencias: antes solo corría
+            // en la pantalla de movimientos, así que un consumo con varias evidencias
+            // quedaba esperando un toque del usuario.
+            runCatching { autoBookMultiEvidence.execute() }
             if (sweep.failed == 0) Result.success() else Result.retry()
         } catch (_: EmailSessionExpiredException) {
             Result.success()
