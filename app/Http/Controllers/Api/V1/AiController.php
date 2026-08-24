@@ -70,12 +70,11 @@ class AiController extends Controller
             'text' => ['required', 'string', 'min:3', 'max:500'],
         ]);
 
-        $accounts = $request->user()->accounts()->pluck('name')->toArray();
+        $accounts = $request->user()->accounts()->where('is_active', true)->pluck('name')->toArray();
         $categories = \Illuminate\Support\Facades\DB::table('categories')
             ->where(function ($q) use ($request) {
                 $q->where('user_id', $request->user()->id)->orWhereNull('user_id');
             })
-            ->where('is_deleted', false)
             ->pluck('name')
             ->toArray();
 
@@ -126,14 +125,13 @@ class AiController extends Controller
         $user = $request->user();
 
         // 1. Cuentas del usuario
-        $accounts = $user->accounts()->where('is_deleted', false)->get(['id', 'name', 'type', 'balance', 'currency', 'card_last_four'])->toArray();
+        $accounts = $user->accounts()->where('is_active', true)->get(['id', 'name', 'balance', 'currency', 'card_last_four'])->toArray();
 
         // 2. Categorías
         $categories = \Illuminate\Support\Facades\DB::table('categories')
             ->where(function ($q) use ($user) {
                 $q->where('user_id', $user->id)->orWhereNull('user_id');
             })
-            ->where('is_deleted', false)
             ->pluck('name', 'id')
             ->toArray();
 
