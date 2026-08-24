@@ -45,6 +45,9 @@ class WalletApp : Application(), Configuration.Provider, ImageLoaderFactory {
     @Inject
     lateinit var syncConnectedEmailAccounts: Provider<SyncConnectedEmailAccounts>
 
+    @Inject
+    lateinit var bankNotificationRepository: Provider<com.bsolutions.wallet.data.repository.BankNotificationRepository>
+
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Actividades visibles. De 0 a 1 es el momento en que la app pasa a primer plano. */
@@ -101,13 +104,10 @@ class WalletApp : Application(), Configuration.Provider, ImageLoaderFactory {
                 // Sube lo pendiente y baja lo del servidor. Sin sesion sale enseguida.
                 syncScheduler.requestSyncNow()
 
-                // Y se mira el buzon. Antes solo lo hacia el trabajo periodico de 15
-                // minutos, que Android ademas difiere: comprar con la tarjeta, recibir el
-                // correo del banco y abrir la app no traia el movimiento hasta que a ese
-                // trabajo le tocara correr. Falla en silencio a proposito: si no hay
-                // correo conectado o no hay red, abrir la app no puede romperse por eso.
+                // Y se mira el buzon y se reconcilian las notificaciones bancarias.
                 applicationScope.launch {
                     runCatching { syncConnectedEmailAccounts.get().invoke() }
+                    runCatching { bankNotificationRepository.get().reconcileCapturedNotices() }
                 }
             }
 

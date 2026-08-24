@@ -15,7 +15,8 @@ class EmailSyncWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val session: WalletSessionStore,
-    private val syncConnectedEmailAccounts: SyncConnectedEmailAccounts
+    private val syncConnectedEmailAccounts: SyncConnectedEmailAccounts,
+    private val bankNotificationRepository: com.bsolutions.wallet.data.repository.BankNotificationRepository
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -23,6 +24,7 @@ class EmailSyncWorker @AssistedInject constructor(
 
         return try {
             val sweep = syncConnectedEmailAccounts()
+            runCatching { bankNotificationRepository.reconcileCapturedNotices() }
             if (sweep.failed == 0) Result.success() else Result.retry()
         } catch (_: EmailSessionExpiredException) {
             Result.success()
