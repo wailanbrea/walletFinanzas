@@ -53,4 +53,12 @@ return [
         'model' => env('GEMINI_MODEL', 'gemini-3.5-flash'),
     ],
 
+    'paypal' => [
+        'mode' => env('PAYPAL_MODE', 'live'),
+        'client_id' => env('PAYPAL_CLIENT_ID'),
+        'client_secret' => env('PAYPAL_CLIENT_SECRET'),
+        'account_id' => env('PAYPAL_BSOLUTIONS_ACCOUNT_ID'),
+        'user_id' => (int) env('PAYPAL_USER_ID', 1),
+    ],
+
 ];
