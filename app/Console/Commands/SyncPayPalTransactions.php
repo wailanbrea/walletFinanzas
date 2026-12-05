@@ -18,9 +18,10 @@ class SyncPayPalTransactions extends Command
         $result = $service->syncRecentTransactions($days);
 
         $this->info(sprintf(
-            'PayPal sync completado: %d importadas, %d actualizadas, %d omitidas, balance conciliado: %s.',
+            'PayPal sync completado: %d importadas, %d actualizadas, %d vinculadas, %d omitidas, balance conciliado: %s.',
             $result['imported'],
             $result['updated'],
+            $result['linked'],
             $result['skipped'],
             $result['reconciled'] ? 'sí' : 'no'
         ));

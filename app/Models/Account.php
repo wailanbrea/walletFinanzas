@@ -24,6 +24,10 @@ class Account extends Model
         'country_code',
         'card_last_four',
         'opening_balance',
+        'provider_available_balance',
+        'provider_total_balance',
+        'balance_difference',
+        'balance_updated_at',
         'is_active',
     ];
 
@@ -32,6 +36,10 @@ class Account extends Model
         return [
             'balance' => 'integer',
             'opening_balance' => 'integer',
+            'provider_available_balance' => 'integer',
+            'provider_total_balance' => 'integer',
+            'balance_difference' => 'integer',
+            'balance_updated_at' => 'immutable_datetime',
             'credit_limit' => 'integer',
             'is_active' => 'boolean',
         ];
