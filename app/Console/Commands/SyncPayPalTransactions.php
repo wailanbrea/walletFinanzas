@@ -7,16 +7,23 @@ use Illuminate\Console\Command;
 
 class SyncPayPalTransactions extends Command
 {
-    protected $signature = 'paypal:sync {--days=30 : Número de días hacia atrás a consultar (máx 31)}';
+    protected $signature = 'paypal:sync {--days= : Número de días hacia atrás a consultar (por defecto incremental)}';
 
-    protected $description = 'Sincroniza transacciones recientes de PayPal Business hacia la cuenta configurada';
+    protected $description = 'Sincroniza transacciones recientes y balance real de PayPal Business hacia la cuenta configurada';
 
     public function handle(PayPalSyncService $service): int
     {
-        $days = (int) $this->option('days');
+        $daysOption = $this->option('days');
+        $days = $daysOption !== null ? (int) $daysOption : null;
         $result = $service->syncRecentTransactions($days);
 
-        $this->info("PayPal sync completado: {$result['imported']} importadas, {$result['skipped']} omitidas.");
+        $this->info(sprintf(
+            'PayPal sync completado: %d importadas, %d actualizadas, %d omitidas, balance conciliado: %s.',
+            $result['imported'],
+            $result['updated'],
+            $result['skipped'],
+            $result['reconciled'] ? 'sí' : 'no'
+        ));
 
         return self::SUCCESS;
     }

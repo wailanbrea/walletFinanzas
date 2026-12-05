@@ -8,4 +8,4 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-Schedule::command('paypal:sync --days=7')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('paypal:sync')->everyFifteenMinutes()->withoutOverlapping();
