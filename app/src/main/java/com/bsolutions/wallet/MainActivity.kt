@@ -18,12 +18,14 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.SideEffect
 
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -164,10 +166,20 @@ class MainActivity : FragmentActivity() {
                 val oauthReturnNonce by emailOAuthReturnNonce.collectAsState()
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = navBackStackEntry?.destination?.route
+                // Cada valor del nonce se consume una sola vez. El comportamiento
+                // anterior (navegar cada vez que cambiara la ruta con nonce > 0, sin
+                // consumirlo) encerraba al usuario en email_connections tras el retorno
+                // de OAuth: al pulsar Atrás lo devolvía empujado de nuevo. La pantalla
+                // consume el mismo nonce para refrescar por su cuenta.
+                var handledOAuthNonce by remember { mutableStateOf(0L) }
 
                 LaunchedEffect(oauthReturnNonce, currentRoute) {
-                    if (oauthReturnNonce > 0L && currentRoute != null && currentRoute != "email_connections") {
-                        navController.navigate("email_connections") { launchSingleTop = true }
+                    val nonce = oauthReturnNonce
+                    if (nonce > 0L && nonce != handledOAuthNonce) {
+                        handledOAuthNonce = nonce
+                        if (currentRoute != null && currentRoute != "email_connections") {
+                            navController.navigate("email_connections") { launchSingleTop = true }
+                        }
                     }
                 }
 
@@ -215,7 +227,13 @@ class MainActivity : FragmentActivity() {
                                 if (route != currentRoute) {
                                     if (route in mainRoutes) {
                                         navController.navigate(route) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
+                                            // Se hace pop hasta "dashboard", no hasta el
+                                            // start destination del grafo: el splash sale de
+                                            // la pila al entrar a la app, así que
+                                            // popUpTo(startDestination) era un no-op y cada
+                                            // sección del drawer apilaba una entrada nueva,
+                                            // obligando a pulsar Atrás varias veces.
+                                            popUpTo("dashboard") {
                                                 saveState = true
                                             }
                                             launchSingleTop = true

@@ -315,7 +315,17 @@ private fun EmptyState(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Outlined.AccountBalance, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(12.dp))
-                Text(stringResource(R.string.detected_movements_empty_filtered))
+                // Si hay pendientes fuera del filtro actual, se dice: "Mostrando 0 de
+                // 267" junto a "no hay pendientes" confundía al usuario.
+                Text(
+                    stringResource(
+                        if (state.allActionableCount > 0) {
+                            R.string.detected_movements_empty_filtered_with_others
+                        } else {
+                            R.string.detected_movements_empty_filtered
+                        }
+                    )
+                )
             }
         }
     }

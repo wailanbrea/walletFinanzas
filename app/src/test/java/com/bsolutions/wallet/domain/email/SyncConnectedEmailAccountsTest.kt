@@ -6,6 +6,7 @@ import com.bsolutions.wallet.data.repository.EmailConnectionStatus
 import com.bsolutions.wallet.data.repository.EmailConnectionsRepository
 import com.bsolutions.wallet.data.repository.EmailProvider
 import com.bsolutions.wallet.data.repository.EmailSyncResult
+import com.bsolutions.wallet.data.repository.EmailSyncStillQueuedException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -44,6 +45,24 @@ class SyncConnectedEmailAccountsTest {
         assertEquals(1, result.failed)
     }
 
+    @Test
+    fun `counts still-queued failures separately from hard failures`() = runTest {
+        val repository = FakeEmailConnectionsRepository(
+            connections = listOf(
+                connection(EmailProvider.GMAIL, EmailConnectionStatus.CONNECTED),
+                connection(EmailProvider.MICROSOFT, EmailConnectionStatus.CONNECTED)
+            ),
+            stillQueuedProvider = EmailProvider.GMAIL,
+            failingProvider = EmailProvider.MICROSOFT
+        )
+
+        val result = SyncConnectedEmailAccounts(repository)()
+
+        assertEquals(2, result.attempted)
+        assertEquals(2, result.failed)
+        assertEquals(1, result.stillQueued)
+    }
+
     private fun connection(provider: EmailProvider, status: EmailConnectionStatus) = EmailConnection(
         provider = provider,
         displayName = provider.name,
@@ -57,7 +76,8 @@ class SyncConnectedEmailAccountsTest {
 
 private class FakeEmailConnectionsRepository(
     private val connections: List<EmailConnection>,
-    private val failingProvider: EmailProvider? = null
+    private val failingProvider: EmailProvider? = null,
+    private val stillQueuedProvider: EmailProvider? = null
 ) : EmailConnectionsRepository {
     val syncedProviders = mutableListOf<EmailProvider>()
 
@@ -66,6 +86,7 @@ private class FakeEmailConnectionsRepository(
     override suspend fun getAuthorizationUrl(provider: EmailProvider) = ""
     override suspend fun sync(provider: EmailProvider, syncFromAt: String?, syncFromDate: String?): EmailSyncResult {
         syncedProviders += provider
+        if (provider == stillQueuedProvider) throw EmailSyncStillQueuedException()
         if (provider == failingProvider) error("provider failure")
         return EmailSyncResult(0, 0, 0)
     }

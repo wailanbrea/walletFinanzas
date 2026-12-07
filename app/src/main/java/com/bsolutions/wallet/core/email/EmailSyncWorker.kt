@@ -30,7 +30,15 @@ class EmailSyncWorker @AssistedInject constructor(
             // en la pantalla de movimientos, así que un consumo con varias evidencias
             // quedaba esperando un toque del usuario.
             runCatching { autoBookMultiEvidence.execute() }
-            if (sweep.failed == 0) Result.success() else Result.retry()
+            // Si lo único que falló fue "sigue en cola en el servidor", NO se hace
+            // retry(): el worker periódico ya vuelve a correr cada 15 minutos, que es
+            // un backoff natural. retry() sobre un run atorado apilaba sweeps y
+            // requests contra un backend que no estaba procesando la cola.
+            when {
+                sweep.failed == 0 -> Result.success()
+                sweep.stillQueued == sweep.failed -> Result.success()
+                else -> Result.retry()
+            }
         } catch (_: EmailSessionExpiredException) {
             Result.success()
         } catch (_: Exception) {

@@ -381,6 +381,49 @@ class EmailOAuthAndSyncApiTest extends TestCase
         );
     }
 
+    public function test_an_automatic_request_redispatches_a_stale_running_run(): void
+    {
+        Queue::fake();
+        $user = User::factory()->create();
+        $connection = $this->connection($user, 'gmail');
+        $run = EmailSyncRun::query()->create([
+            'user_id' => $user->id,
+            'email_connection_id' => $connection->id,
+            'provider' => 'gmail',
+            'status' => 'running',
+            'started_at' => now()->subMinutes(3),
+        ]);
+        DB::table('email_sync_runs')->where('id', $run->id)->update(['updated_at' => now()->subMinutes(3)]);
+        Sanctum::actingAs($user);
+
+        $response = $this->postJson('/api/v1/email-connections/gmail/sync')->assertStatus(202);
+
+        $this->assertSame($run->id, $response->json('data.sync_run_id'));
+        Queue::assertPushed(
+            SyncEmailConnection::class,
+            fn (SyncEmailConnection $job): bool => $job->runId === $run->id,
+        );
+    }
+
+    public function test_a_fresh_running_run_is_not_redispatched(): void
+    {
+        Queue::fake();
+        $user = User::factory()->create();
+        $connection = $this->connection($user, 'gmail');
+        EmailSyncRun::query()->create([
+            'user_id' => $user->id,
+            'email_connection_id' => $connection->id,
+            'provider' => 'gmail',
+            'status' => 'running',
+            'started_at' => now(),
+        ]);
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/v1/email-connections/gmail/sync')->assertStatus(202);
+
+        Queue::assertNothingPushed();
+    }
+
     public function test_a_retry_reclaims_a_stale_running_lease(): void
     {
         $user = User::factory()->create();

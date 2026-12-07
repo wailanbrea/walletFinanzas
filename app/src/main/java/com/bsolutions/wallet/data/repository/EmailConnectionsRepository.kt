@@ -8,6 +8,8 @@ import com.bsolutions.wallet.core.network.EmailSyncDto
 import com.bsolutions.wallet.core.network.WalletApi
 import com.bsolutions.wallet.core.database.WalletOwnerScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import retrofit2.HttpException
 
 enum class EmailProvider(val apiValue: String) {
@@ -110,8 +112,21 @@ class EmailSyncStillQueuedException : Exception("La sincronización sigue en col
 class EmailSyncFailedException(val errorCode: String?) :
     Exception("La sincronización falló${errorCode?.let { " ($it)" } ?: ""}.")
 
-private const val MAX_SYNC_POLLS = 400
-private const val SYNC_POLL_DELAY_MS = 1_500L
+// Sondeo con backoff exponencial y presupuesto temporal total. El comportamiento
+// anterior (400 intentos × 1.5 s, sin backoff) significaba ~10 min de sondeo por
+// sync y, cuando el run del servidor estaba atorado (worker caído), se apilaba
+// encima de los reintentos del worker periódico y de los disparadores en primer
+// plano: miles de requests por hora contra la propia API.
+private const val SYNC_POLL_INITIAL_DELAY_MS = 1_500L
+private const val SYNC_POLL_MAX_DELAY_MS = 15_000L
+private const val SYNC_POLL_BUDGET_MS = 180_000L
+
+// Red de seguridad absoluta; el presupuesto temporal corta el sondeo antes.
+private const val MAX_SYNC_POLLS = 200
+
+// Si otro sweep sincronizó el mismo proveedor hace segundos, se reutiliza ese
+// resultado en vez de apilar un sondeo nuevo (disparador en primer plano + worker).
+private const val SYNC_REUSE_WINDOW_MS = 60_000L
 
 class DefaultEmailConnectionsRepository(
     private val api: WalletApi,
@@ -119,6 +134,9 @@ class DefaultEmailConnectionsRepository(
     private val detectedMovementRepository: DetectedMovementRepository? = null,
     private val ownerScope: WalletOwnerScope? = null
 ) : EmailConnectionsRepository {
+    private val syncLock = Mutex()
+    private val syncCache = mutableMapOf<SyncCacheKey, SyncCacheEntry>()
+
     override suspend fun getConnections(): List<EmailConnection> =
         authenticatedCall { api.emailConnections().data.map(EmailConnectionDto::toDomain) }
 
@@ -133,24 +151,51 @@ class DefaultEmailConnectionsRepository(
     override suspend fun getAuthorizationUrl(provider: EmailProvider): String =
         authenticatedCall { api.emailAuthorizationUrl(provider.apiValue).data.authorizationUrl }
 
-    override suspend fun sync(provider: EmailProvider, syncFromAt: String?, syncFromDate: String?): EmailSyncResult = authenticatedCall {
-        // El backend encola el sync (202) y devuelve un run; sondeamos su estado hasta
-        // que termine. Con QUEUE_CONNECTION=sync el run ya llega 'completed' sin sondeo.
-        var run = api.syncEmailConnection(provider.apiValue, EmailSyncRequest(syncFromAt, syncFromDate)).data
-        var attempts = 0
-        while (run.status != "completed" && run.status != "failed" && attempts < MAX_SYNC_POLLS) {
-            delay(SYNC_POLL_DELAY_MS)
-            run = api.emailSyncRun(provider.apiValue, run.syncRunId).data
-            attempts++
+    /**
+     * Single-flight: sincronizaciones concurrentes del mismo proveedor (y mismo
+     * rango de fechas) dentro de una ventana corta reutilizan el resultado
+     * anterior en vez de apilar sondeos. El mutex serializa a los llamantes;
+     * la caché atiende de inmediato al que llega después.
+     */
+    override suspend fun sync(provider: EmailProvider, syncFromAt: String?, syncFromDate: String?): EmailSyncResult =
+        syncLock.withLock {
+            val key = SyncCacheKey(provider, syncFromAt, syncFromDate)
+            val cached = syncCache[key]
+            if (cached != null && System.currentTimeMillis() - cached.atMs < SYNC_REUSE_WINDOW_MS) {
+                return@withLock cached.outcome.getOrThrow()
+            }
+            val outcome = runCatching { performSync(provider, syncFromAt, syncFromDate) }
+            syncCache[key] = SyncCacheEntry(System.currentTimeMillis(), outcome)
+            outcome.getOrThrow()
         }
-        if (run.status == "failed") {
-            throw EmailSyncFailedException(run.errorCode)
+
+    private suspend fun performSync(provider: EmailProvider, syncFromAt: String?, syncFromDate: String?): EmailSyncResult =
+        authenticatedCall {
+            // El backend encola el sync (202) y devuelve un run; sondeamos su estado hasta
+            // que termine. Con QUEUE_CONNECTION=sync el run ya llega 'completed' sin sondeo.
+            // El sondeo tiene backoff exponencial (1.5 s → 15 s) y un presupuesto total de
+            // 3 minutos: un run atorado se abandona rápido en vez de girar 10 minutos.
+            var run = api.syncEmailConnection(provider.apiValue, EmailSyncRequest(syncFromAt, syncFromDate)).data
+            var delayMs = SYNC_POLL_INITIAL_DELAY_MS
+            var waitedMs = 0L
+            var attempts = 0
+            while (run.status != "completed" && run.status != "failed" &&
+                waitedMs < SYNC_POLL_BUDGET_MS && attempts < MAX_SYNC_POLLS
+            ) {
+                delay(delayMs)
+                waitedMs += delayMs
+                delayMs = (delayMs * 2).coerceAtMost(SYNC_POLL_MAX_DELAY_MS)
+                run = api.emailSyncRun(provider.apiValue, run.syncRunId).data
+                attempts++
+            }
+            if (run.status == "failed") {
+                throw EmailSyncFailedException(run.errorCode)
+            }
+            if (run.status != "completed") {
+                throw EmailSyncStillQueuedException()
+            }
+            run.toDomain()
         }
-        if (run.status != "completed") {
-            throw EmailSyncStillQueuedException()
-        }
-        run.toDomain()
-    }
 
     override suspend fun reviewCandidate(
         id: String,
@@ -193,6 +238,10 @@ class DefaultEmailConnectionsRepository(
         throw exception
     }
 }
+
+private data class SyncCacheKey(val provider: EmailProvider, val syncFromAt: String?, val syncFromDate: String?)
+
+private data class SyncCacheEntry(val atMs: Long, val outcome: Result<EmailSyncResult>)
 
 private fun EmailConnectionDto.toDomain() = EmailConnection(
     provider = EmailProvider.fromApi(provider),

@@ -86,6 +86,42 @@ class EmailConnectionsRepositoryTest {
     }
 
     @Test
+    fun `a stuck run gives up after the time budget instead of polling forever`() = runTest {
+        val api = FakeEmailConnectionsApi(
+            syncRuns = listOf(EmailSyncDto(syncRunId = 9L, status = "queued"))
+        )
+        val repository = DefaultEmailConnectionsRepository(api, TestWalletSessionStore())
+
+        var threw = false
+        try {
+            repository.sync(EmailProvider.GMAIL)
+        } catch (_: EmailSyncStillQueuedException) {
+            threw = true
+        }
+
+        assertTrue(threw)
+        // Con backoff (1.5 s → 15 s) y presupuesto de 3 minutos, un run atorado se
+        // sondea ~15 veces, no las 400 del comportamiento anterior.
+        assertTrue(
+            "polls fueron ${api.syncRunRequests.size}",
+            api.syncRunRequests.size in 1..20
+        )
+    }
+
+    @Test
+    fun `a second sync for the same provider within the window reuses the result instead of stacking`() = runTest {
+        val api = FakeEmailConnectionsApi() // run completado por defecto
+        val repository = DefaultEmailConnectionsRepository(api, TestWalletSessionStore())
+
+        val first = repository.sync(EmailProvider.GMAIL)
+        val second = repository.sync(EmailProvider.GMAIL)
+
+        assertEquals(first.messagesDiscovered, second.messagesDiscovered)
+        // El segundo llamante no debe encolar ni sondear de nuevo: reutiliza el resultado.
+        assertEquals(1, api.syncRequests.size)
+    }
+
+    @Test
     fun `requests authorization URL and disconnects using backend provider values`() = runTest {
         val api = FakeEmailConnectionsApi(authorizationUrl = "https://accounts.example/authorize")
         val repository = DefaultEmailConnectionsRepository(api, TestWalletSessionStore())

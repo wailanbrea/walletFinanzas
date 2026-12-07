@@ -685,6 +685,7 @@
     <string name="detected_movements_title">Movimientos detectados</string>
     <string name="detected_movements_description">Una sola bandeja para los movimientos encontrados en Gmail, Hotmail y las notificaciones bancarias.</string>
     <string name="detected_movements_empty_filtered">No hay movimientos pendientes para este período.</string>
+    <string name="detected_movements_empty_filtered_with_others">No hay movimientos pendientes en este filtro. Los %1$d que quedan están en otras fechas: cambia el filtro o elige otra fecha.</string>
     <string name="detected_movements_filter_today">Hoy</string>
     <string name="detected_movements_filter_yesterday">Ayer</string>
     <string name="detected_movements_filter_week">Semana</string>

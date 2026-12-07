@@ -101,9 +101,16 @@ class EmailConnectionController extends Controller
                 ->latest('id')
                 ->first();
             if ($activeRun) {
+                // Un run atorado en 'queued' se re-despacha a los 30s; uno atorado en
+                // 'running' (el worker murió a mitad del escaneo) necesita una ventana
+                // más larga: el job solo vuelve a reclamar un lease 'running' después
+                // de timeout+5s (80s), y antes de eso re-despachar sería un no-op.
+                // Sin esto, un worker muerto convierte el run en deadlock permanente:
+                // la app sondea un run que nadie va a terminar nunca.
+                $staleSeconds = $activeRun->status === 'queued' ? 30 : 120;
                 return $hasSyncFrom
                     ? ['error' => 'email_sync_already_running']
-                    : ['run' => $activeRun, 'dispatch' => $activeRun->status === 'queued' && $activeRun->updated_at->lte(now()->subSeconds(30))];
+                    : ['run' => $activeRun, 'dispatch' => $activeRun->updated_at->lte(now()->subSeconds($staleSeconds))];
             }
 
             $mailbox = EmailMailbox::forConnection($connection);

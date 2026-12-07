@@ -517,7 +517,13 @@ fun TransactionDetailSheet(
                 }
             } else {
                 Text(
-                    text = MoneyFormat.format(transaction.amount),
+                    // Mismo signo que la lista: gastos con "-" e ingresos con "+".
+                    // Las transferencias van sin signo (no son gasto ni ingreso).
+                    text = when (transaction.type) {
+                        "INCOME" -> MoneyFormat.formatSigned(transaction.amount, isIncome = true, transaction.currency)
+                        "EXPENSE" -> MoneyFormat.formatSigned(transaction.amount, isIncome = false, transaction.currency)
+                        else -> MoneyFormat.format(transaction.amount, transaction.currency)
+                    },
                     style = CurrencyDisplayTextStyle,
                     color = typeColor,
                     fontWeight = FontWeight.Bold

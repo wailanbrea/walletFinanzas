@@ -34,6 +34,14 @@ data class ChatMessage(
     val executedDrafts: Set<String> = emptySet()
 )
 
+/**
+ * Nombre del mes en español ("diciembre"). El asistente lo tenía hardcodeado a
+ * "agosto", así que en cualquier otro mes el saludo y las sugerencias mentían.
+ */
+internal fun currentMonthNameEs(): String =
+    java.time.Month.from(java.time.LocalDate.now())
+        .getDisplayName(java.time.format.TextStyle.FULL, Locale("es", "DO"))
+
 @HiltViewModel
 class AiChatViewModel @Inject constructor(
     private val aiRepository: AiFinancialRepository,
@@ -52,7 +60,7 @@ class AiChatViewModel @Inject constructor(
         listOf(
             ChatMessage(
                 isUser = false,
-                content = "¡Hola! Soy tu Asistente Financiero con Gemini. Puedo ayudarte con:\n\n• 📊 Tablas y resúmenes de tus gastos de agosto\n• 💳 Balances de tus cuentas y tarjetas de crédito\n• 📝 Registrar gastos o ingresos en tus cuentas por chat o voz\n• 🔍 Detección de gastos duplicados o sin categoría\n\n¿Qué deseas consultar o registrar?"
+                content = "¡Hola! Soy tu Asistente Financiero con Gemini. Puedo ayudarte con:\n\n• 📊 Tablas y resúmenes de tus gastos de ${currentMonthNameEs()}\n• 💳 Balances de tus cuentas y tarjetas de crédito\n• 📝 Registrar gastos o ingresos en tus cuentas por chat o voz\n• 🔍 Detección de gastos duplicados o sin categoría\n\n¿Qué deseas consultar o registrar?"
             )
         )
     )

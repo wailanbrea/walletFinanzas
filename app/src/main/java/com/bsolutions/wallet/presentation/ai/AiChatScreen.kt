@@ -76,7 +76,7 @@ fun AiChatScreen(
     }
 
     val quickPrompts = listOf(
-        "📊 Resumen de gastos de agosto",
+        "📊 Resumen de gastos de ${currentMonthNameEs()}",
         "💳 ¿Cuánto debo en mis tarjetas?",
         "🍕 ¿Cuánto he gastado en comida este mes?",
         "🔍 ¿Tengo gastos duplicados?"
