@@ -398,6 +398,18 @@ private class ViewModelDetectedMovementDao : DetectedMovementDao {
         publish()
     }
 
+    override suspend fun dismissAllPending(ownerId: String): Int {
+        var count = 0
+        movements.replaceAll { movement ->
+            if (movement.ownerId == ownerId && movement.status == "PENDING") {
+                count++
+                movement.copy(status = "DISMISSED", needsSync = false)
+            } else movement
+        }
+        publish()
+        return count
+    }
+
     override suspend fun getAll(ownerId: String) = movements.filter { it.ownerId == ownerId }
 
     private fun updateOne(

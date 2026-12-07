@@ -16,10 +16,25 @@ data class ParsedBankNotice(
 
 object BankNoticeExtractor {
 
-    // Regex para detectar patrones bancarios comunes (Popular, Banreservas, BHD, Scotiabank, Qik, etc.)
-    private val patternAmountCurrency = Regex("""(?i)(RD\$\s*|USD\$\s*|US\$\s*|EUR\$\s*|\$\s*|DOP\s*|USD\s*)([\d,]+\.\d{2})""")
+    // Regex para detectar patrones bancarios comunes (Popular, Banreservas, BHD, Scotiabank, Qik, PayPal, etc.)
+    private val patternAmountCurrency = Regex("""(?i)(RD\$\s*|USD\$\s*|US\$\s*|EUR\$\s*|€\s*|\$\s*|DOP\s*|USD\s*|EUR\s*)([\d,]+\.\d{2})""")
     private val patternLast4 = Regex("""(?i)(tarjeta|cta|cuenta|card|\*{2,4}|terminada en)\s*(\d{4})""")
-    private val patternMerchantIn = Regex("""(?i)(?:en|en el comercio|en el establecimiento|comercio)\s+([A-Z0-9\s\.\*\-\&\']+?)(?=\s+(?:con|por|terminada|cta|cuenta|card|tarjeta|\*{2,4}|el|la|fecha|\.|$))""")
+    private val patternMerchantIn = Regex("""(?i)(?:en el comercio|en el establecimiento|comercio|en)\s+([A-Z0-9\s\.\*\-\&\']+?)(?=\s+(?:con|por|se|terminada|cta|cuenta|card|tarjeta|\*{2,4}|el|la|fecha)|\.|$)""")
+
+    private val invalidMerchantPrefixes = listOf(
+        "este ", "esta ", "estos ", "estas ",
+        "su ", "sus ", "tu ", "tus ",
+        "la ", "el ", "los ", "las ",
+        "un ", "una "
+    )
+
+    private val invalidMerchantExact = setOf(
+        "este comprobante", "este comprobant", "este correo", "esta notificacion",
+        "sus cuentas", "su cuenta", "tu cuenta", "la cuenta", "cuenta",
+        "linea", "el dia", "la fecha", "fecha", "cajero", "efectivo",
+        "comprobante", "aviso", "transaccion", "notificaciones", "notificacion",
+        "banco", "tarjeta", "credito", "debito", "contactarnos", "contacto"
+    )
 
     fun parse(title: String, body: String): ParsedBankNotice? {
         val text = "$title $body"
@@ -38,10 +53,10 @@ object BankNoticeExtractor {
         if (amountMatch != null) {
             val currGroup = amountMatch.groupValues[1].uppercase(Locale.ROOT)
             val valGroup = amountMatch.groupValues[2].replace(",", "")
-            
+
             currency = when {
                 currGroup.contains("US") || currGroup.contains("USD") -> "USD"
-                currGroup.contains("EUR") -> "EUR"
+                currGroup.contains("EUR") || currGroup.contains("€") -> "EUR"
                 else -> "DOP"
             }
 
@@ -51,7 +66,7 @@ object BankNoticeExtractor {
             }
         }
 
-        // Si no hay monto detectado, no es una notificación de consumo
+        // Si no hay monto detectado, no es una notificación válida
         if (amountMinor == null || amountMinor <= 0L) {
             return null
         }
@@ -60,27 +75,76 @@ object BankNoticeExtractor {
         val last4Match = patternLast4.find(text)
         val last4Digits = last4Match?.groupValues?.get(2)
 
-        // 3. Extracción de Comercio
+        // 3. Detección de Banco de origen en el texto
+        val detectedBank = detectBankName(normalizedText)
+
+        // 4. Determinación de Dirección y Tipo de Evento
+        val isCardPurchase = Regex("""\b(?:usaste|consumo|compra|cargo|compras)\b""").containsMatchIn(normalizedText)
+        val isPayroll = Regex("""\b(nomina|salario|sueldo|quincena|honorarios|pension|jubilacion)\b""").containsMatchIn(normalizedText)
+        val isIncome = !isCardPurchase && (isPayroll || Regex("""\b(deposito|acreditacion|recibiste|te transfirieron)\b|(?<!tarjeta\sde\s|tarjeta\s)\bcredito\b|\b(?:transferencia|pago)\s+(?:recibid[ao]|entrad[ao]|entrante|a favor)\b""").containsMatchIn(normalizedText))
+        val isCardPayment = Regex("""\b(?:pago|abono)\s+(?:de|a)\s+(?:tu|su|la)?\s*tarjeta|\bpago\s+tarjeta\b""").containsMatchIn(normalizedText)
+        val isTransferOut = Regex("""\b(?:transferencia|traspaso)\s+(?:enviad[ao]|saliente|a terceros)\b""").containsMatchIn(normalizedText)
+        val isCashWithdrawal = Regex("""\b(?:retiro|cajero|atm|cash withdrawal)\b""").containsMatchIn(normalizedText)
+
+        val direction: String
+        val eventType: String
+        val suggestedCategory: String?
+
+        when {
+            isPayroll -> {
+                direction = "income"
+                eventType = "DEPOSIT"
+                suggestedCategory = "cat_salario"
+            }
+            isIncome -> {
+                direction = "income"
+                eventType = "DEPOSIT"
+                suggestedCategory = "cat_otros"
+            }
+            isCardPayment -> {
+                direction = "transfer"
+                eventType = "CARD_PAYMENT"
+                suggestedCategory = "cat_transferencias"
+            }
+            isTransferOut -> {
+                direction = "transfer"
+                eventType = "TRANSFER_OUT"
+                suggestedCategory = "cat_transferencias"
+            }
+            isCashWithdrawal -> {
+                direction = "transfer"
+                eventType = "CASH_WITHDRAWAL"
+                suggestedCategory = "cat_transferencias"
+            }
+            else -> {
+                direction = "expense"
+                eventType = "CARD_PURCHASE_APPROVED"
+                suggestedCategory = null
+            }
+        }
+
+        // 5. Extracción de Comercio
         var merchant: String? = null
         val merchantMatch = patternMerchantIn.find(text)
         if (merchantMatch != null) {
             val candidate = merchantMatch.groupValues[1].trim()
-            if (candidate.length in 3..40) {
+            if (isValidMerchant(candidate)) {
                 merchant = candidate
             }
         }
 
-        // Fallback para comercio si no coincide la regex de "en ..."
+        // Si no se encontró comercio y es ingreso, asignamos nombre apropiado
         if (merchant == null) {
-            val words = text.split(" ")
-            val enIndex = words.indexOfFirst { it.equals("en", ignoreCase = true) }
-            if (enIndex != -1 && enIndex + 1 < words.size) {
-                merchant = words.subList(enIndex + 1, minOf(enIndex + 4, words.size)).joinToString(" ")
+            if (isPayroll) {
+                merchant = if (detectedBank != null) "Nómina $detectedBank" else "Nómina"
+            } else if (isIncome) {
+                merchant = detectedBank ?: "Depósito / Transferencia"
+            } else if (isCardPayment) {
+                merchant = detectedBank?.let { "Pago Tarjeta $it" } ?: "Pago de Tarjeta"
             }
         }
 
-        // 4. Sugerencia de Categoría
-        val suggestedCategory = if (merchant != null) {
+        val finalCategory = suggestedCategory ?: if (merchant != null) {
             ExpenseCategorizer.inferCategoryId(merchant)
         } else {
             ExpenseCategorizer.inferCategoryId(text)
@@ -91,8 +155,35 @@ object BankNoticeExtractor {
             amountMinor = amountMinor,
             currency = currency ?: "DOP",
             last4Digits = last4Digits,
-            suggestedCategoryId = suggestedCategory
+            suggestedCategoryId = finalCategory,
+            direction = direction,
+            eventType = eventType
         )
+    }
+
+    private fun isValidMerchant(candidate: String): Boolean {
+        val clean = candidate.trim()
+        if (clean.length !in 3..40) return false
+        val normalized = normalize(clean)
+        if (invalidMerchantExact.contains(normalized)) return false
+        if (invalidMerchantPrefixes.any { normalized.startsWith(it) }) return false
+        if (!normalized.any { it.isLetter() }) return false
+        return true
+    }
+
+    private fun detectBankName(normalizedText: String): String? {
+        return when {
+            normalizedText.contains("banreservas") || normalizedText.contains("reservas") -> "Banreservas"
+            normalizedText.contains("popular") -> "Banco Popular"
+            normalizedText.contains("bhd") -> "Banco BHD"
+            normalizedText.contains("qik") -> "Qik"
+            normalizedText.contains("scotiabank") || normalizedText.contains("scotia") -> "Scotiabank"
+            normalizedText.contains("santa cruz") -> "Banco Santa Cruz"
+            normalizedText.contains("promerica") -> "Banco Promerica"
+            normalizedText.contains("apap") -> "APAP"
+            normalizedText.contains("paypal") -> "PayPal"
+            else -> null
+        }
     }
 
     private fun normalize(str: String): String {

@@ -12,6 +12,21 @@ import com.bsolutions.wallet.domain.model.Account
  */
 object AccountBalances {
 
+    /** Dinero que la cuenta puede usar para un gasto o transferencia. */
+    fun availableToSpend(account: Account): Long =
+        if (account.type == "CREDIT_CARD") {
+            availableCredit(account.balance, account.creditLimit)
+        } else {
+            account.balance.coerceAtLeast(0L)
+        }
+
+    /** Crédito sin consumir; una tarjeta guarda su deuda como saldo negativo. */
+    fun availableCredit(balance: Long, creditLimit: Long?): Long {
+        val limit = (creditLimit ?: 0L).coerceAtLeast(0L)
+        if (balance > Long.MAX_VALUE - limit) return Long.MAX_VALUE
+        return (limit + balance).coerceAtLeast(0L)
+    }
+
     /** Saldo total de las cuentas en la moneda base (DOP). */
     fun primaryTotal(accounts: List<Account>): Long =
         accounts.filter { it.currency == MoneyFormat.DEFAULT_CURRENCY }

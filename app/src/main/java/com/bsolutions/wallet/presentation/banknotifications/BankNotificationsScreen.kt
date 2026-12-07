@@ -1,7 +1,5 @@
 package com.bsolutions.wallet.presentation.banknotifications
 
-import android.content.Intent
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,13 +56,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.app.NotificationManagerCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.material3.FilterChip
 import com.bsolutions.wallet.R
+import com.bsolutions.wallet.core.notifications.BankNotificationAccess
 import com.bsolutions.wallet.core.notifications.NotificationSourceKind
 import com.bsolutions.wallet.core.notifications.notificationSourceKind
 import com.bsolutions.wallet.data.local.entity.NotificationSourceEntity
@@ -90,8 +88,8 @@ fun BankNotificationsScreen(
     var sourceFilter by remember { mutableStateOf<NotificationSourceKind?>(null) }
 
     fun refreshAccess() {
-        hasListenerAccess = context.packageName in
-            NotificationManagerCompat.getEnabledListenerPackages(context)
+        hasListenerAccess = BankNotificationAccess.isGranted(context)
+        if (hasListenerAccess) BankNotificationAccess.requestReconnect(context)
     }
 
     DisposableEffect(lifecycleOwner, context) {
@@ -180,7 +178,7 @@ fun BankNotificationsScreen(
                         )
                         Button(
                             onClick = {
-                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                context.startActivity(BankNotificationAccess.settingsIntent(context))
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {

@@ -43,7 +43,7 @@ fun notificationSourceKind(packageName: String): NotificationSourceKind {
         "banreservas", "popular", "bhd", "scotiabank", "santacruz", "banesco",
         "promerica", "lafise", "caribe", "vimenca", "ademi", "bancamerica",
         "qik", "tpago", "azul", "cardnet", "wallet", "bank", "banco", "visa",
-        "mastercard", "paypal", "remesa", "credito"
+        "mastercard", "paypal", "remesa", "credito", "spay", "walletnfc"
     )
     if (bank.any { name.contains(it) }) return NotificationSourceKind.BANK
 

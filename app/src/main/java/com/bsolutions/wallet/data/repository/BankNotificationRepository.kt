@@ -5,8 +5,11 @@ import com.bsolutions.wallet.core.notifications.AnonymizedBankNoticeFixture
 import com.bsolutions.wallet.core.notifications.BankNoticeFixtureExport
 import com.bsolutions.wallet.core.notifications.BankNoticeExtractor
 import com.bsolutions.wallet.core.notifications.BankNoticePrivacy
-import com.bsolutions.wallet.core.notifications.InstalledBankingAppsDetector
+import com.bsolutions.wallet.core.notifications.InstalledNotificationAppsDetector
 import com.bsolutions.wallet.core.notifications.NotificationCaptureData
+import com.bsolutions.wallet.core.notifications.NfcWalletApps
+import com.bsolutions.wallet.core.notifications.ParsedBankNotice
+import com.bsolutions.wallet.core.notifications.WalletPaymentExtractor
 import com.bsolutions.wallet.core.notifications.RAW_NOTICE_RETENTION_MILLIS
 import com.bsolutions.wallet.data.local.dao.RawBankNoticeDao
 import com.bsolutions.wallet.data.local.entity.NotificationSourceEntity
@@ -22,7 +25,10 @@ enum class NotificationCaptureOutcome {
     DISCARDED_SENSITIVE,
     SOURCE_DISCOVERED,
     CAPTURED,
-    DUPLICATE
+    DUPLICATE,
+
+    /** Aviso de una wallet NFC que no corresponde a un pago (pases, promos, tarjetas). */
+    IGNORED_NOT_A_PAYMENT
 }
 
 @Singleton
@@ -31,7 +37,7 @@ class BankNotificationRepository @Inject constructor(
     private val dao: RawBankNoticeDao,
     private val ownerScope: WalletOwnerScope,
     private val gson: Gson,
-    private val installedAppsDetector: InstalledBankingAppsDetector,
+    private val installedAppsDetector: InstalledNotificationAppsDetector,
     private val detectedMovementRepository: DetectedMovementRepository
 ) {
     val sources: Flow<List<NotificationSourceEntity>> = ownerScope.ownerId
@@ -52,16 +58,32 @@ class BankNotificationRepository @Inject constructor(
             return NotificationCaptureOutcome.DISCARDED_SENSITIVE
         }
 
-        val ownerId = ownerScope.currentOwnerId()
-        dao.recordSource(
-            NotificationSourceEntity(
+        val isWallet = NfcWalletApps.isWalletPackage(capture.packageName)
+        if (isWallet && WalletPaymentExtractor.parse(
                 packageName = capture.packageName,
-                displayName = capture.appLabel,
-                lastSeenAt = capture.postTime,
-                ownerId = ownerId
+                title = capture.title,
+                text = capture.text,
+                bigText = capture.bigText
+            ) == null
+        ) {
+            // Una wallet también avisa de pases, promociones o tarjetas agregadas. Eso no
+            // es un pago y no se guarda.
+            return NotificationCaptureOutcome.IGNORED_NOT_A_PAYMENT
+        }
+
+        val ownerId = ownerScope.currentOwnerId()
+        val authorizingPackage = NfcWalletApps.authorizingPackage(capture.packageName)
+        if (authorizingPackage == capture.packageName) {
+            dao.recordSource(
+                NotificationSourceEntity(
+                    packageName = capture.packageName,
+                    displayName = capture.appLabel,
+                    lastSeenAt = capture.postTime,
+                    ownerId = ownerId
+                )
             )
-        )
-        if (dao.isSourceEnabled(ownerId, capture.packageName) != true) {
+        }
+        if (dao.isSourceEnabled(ownerId, authorizingPackage) != true) {
             return NotificationCaptureOutcome.SOURCE_DISCOVERED
         }
 
@@ -69,7 +91,7 @@ class BankNotificationRepository @Inject constructor(
         val notice = RawBankNoticeEntity(
                 id = capture.deterministicId,
                 packageName = capture.packageName,
-                appLabel = capture.appLabel,
+                appLabel = if (isWallet) NfcWalletApps.displayLabel(capture.packageName) else capture.appLabel,
                 notificationKeyHash = BankNoticePrivacy.sha256Hex(capture.notificationKey),
                 contentHash = capture.contentHash,
                 title = capture.title.take(MAX_TITLE_LENGTH),
@@ -93,7 +115,21 @@ class BankNotificationRepository @Inject constructor(
 
     suspend fun setSourceEnabled(packageName: String, enabled: Boolean) {
         require(packageName.isNotBlank()) { "El paquete de la app no puede estar vacío." }
-        dao.setSourceEnabled(ownerScope.currentOwnerId(), packageName, enabled)
+        val ownerId = ownerScope.currentOwnerId()
+        dao.insertSource(
+            NotificationSourceEntity(
+                packageName = packageName,
+                displayName = if (NfcWalletApps.isWalletPackage(packageName)) {
+                    NfcWalletApps.displayLabel(packageName)
+                } else {
+                    packageName
+                },
+                isEnabled = enabled,
+                lastSeenAt = 0L,
+                ownerId = ownerId
+            )
+        )
+        dao.setSourceEnabled(ownerId, packageName, enabled)
     }
 
     /**
@@ -131,10 +167,7 @@ class BankNotificationRepository @Inject constructor(
 
     suspend fun buildAnonymizedFixtureExport(now: Long = System.currentTimeMillis()): String {
         val fixtures = dao.getAllNotices(ownerScope.currentOwnerId()).map { notice ->
-            val merchant = BankNoticeExtractor.parse(
-                title = notice.title,
-                body = listOf(notice.text, notice.bigText).filter(String::isNotBlank).joinToString(" ")
-            )?.merchant
+            val merchant = parseNotice(notice)?.merchant
             AnonymizedBankNoticeFixture(
                 source = "bank-app-${BankNoticePrivacy.sha256Hex(notice.packageName).take(12)}",
                 postTime = notice.postTime,
@@ -158,10 +191,7 @@ class BankNotificationRepository @Inject constructor(
     }
 
     private suspend fun reconcileNotice(notice: RawBankNoticeEntity): MovementIngestionResult? {
-        val parsed = BankNoticeExtractor.parse(
-            title = notice.title,
-            body = listOf(notice.text, notice.bigText).filter(String::isNotBlank).joinToString(" ")
-        ) ?: return null
+        val parsed = parseNotice(notice) ?: return null
         return detectedMovementRepository.ingestNotification(
             ownerId = notice.ownerId,
             noticeId = notice.id,
@@ -171,4 +201,20 @@ class BankNotificationRepository @Inject constructor(
             parsed = parsed
         )
     }
+
+    /** Las wallets NFC tienen su propio formato; el resto se lee como aviso bancario. */
+    private fun parseNotice(notice: RawBankNoticeEntity): ParsedBankNotice? =
+        if (NfcWalletApps.isWalletPackage(notice.packageName)) {
+            WalletPaymentExtractor.parse(
+                packageName = notice.packageName,
+                title = notice.title,
+                text = notice.text,
+                bigText = notice.bigText
+            )
+        } else {
+            BankNoticeExtractor.parse(
+                title = notice.title,
+                body = listOf(notice.text, notice.bigText).filter(String::isNotBlank).joinToString(" ")
+            )
+        }
 }

@@ -95,6 +95,14 @@ class MainActivity : FragmentActivity() {
     /** Estado de desbloqueo del candado biométrico (por proceso, no persistido). */
     private val unlocked = androidx.compose.runtime.mutableStateOf(false)
 
+    override fun onStart() {
+        super.onStart()
+        // Si Samsung/Android desconectó el listener en segundo plano, solicitar reconexión al volver a la app.
+        runCatching {
+            com.bsolutions.wallet.core.notifications.BankNotificationAccess.requestReconnect(this)
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         // Re-bloquear al pasar a segundo plano: en Recents o al volver, el candado
@@ -294,7 +302,12 @@ class MainActivity : FragmentActivity() {
                                 TransactionsScreen(onOpenDrawer = openDrawer)
                             }
                             composable("detected_movements") {
-                                DetectedMovementsScreen(onOpenDrawer = openDrawer)
+                                DetectedMovementsScreen(
+                                    onOpenDrawer = openDrawer,
+                                    onOpenBankNotificationSettings = {
+                                        navController.navigate("bank_notifications")
+                                    }
+                                )
                             }
                             composable("budgets") {
                                 BudgetsScreen(onOpenDrawer = openDrawer)
@@ -320,7 +333,11 @@ class MainActivity : FragmentActivity() {
                                 )
                             }
                             composable("notifications") {
-                                NotificationsScreen(onNavigateBack = { navController.popBackStack() })
+                                NotificationsScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onNavigateToDetectedMovements = { navController.navigate("detected_movements") },
+                                    onNavigateToBudgets = { navController.navigate("budgets") }
+                                )
                             }
                             composable("bank_notifications") {
                                 BankNotificationsScreen(onNavigateBack = { navController.popBackStack() })

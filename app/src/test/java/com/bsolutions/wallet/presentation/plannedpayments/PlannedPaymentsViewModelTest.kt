@@ -26,6 +26,25 @@ class PlannedPaymentsViewModelTest {
         assertEquals(180_000L, state.activeIncomeTotal)
     }
 
+    @Test
+    fun `catchUpToNextDueDate advances past date until it reaches or exceeds reference time`() {
+        // Un pago de agosto de 2026 quincenal (SEMIMONTHLY)
+        val cal = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.AUGUST, 12, 12, 0, 0)
+        }
+        val ref = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.OCTOBER, 2, 12, 0, 0)
+        }.timeInMillis
+
+        val caughtUp = catchUpToNextDueDate(cal.timeInMillis, "SEMIMONTHLY", ref)
+        val resultCal = java.util.Calendar.getInstance().apply { timeInMillis = caughtUp }
+
+        // La fecha calculada debe ser >= 2 de octubre (específicamente 15 de octubre)
+        assertEquals(2026, resultCal.get(java.util.Calendar.YEAR))
+        assertEquals(java.util.Calendar.OCTOBER, resultCal.get(java.util.Calendar.MONTH))
+        assertEquals(15, resultCal.get(java.util.Calendar.DAY_OF_MONTH))
+    }
+
     private fun payment(
         id: String,
         type: String,

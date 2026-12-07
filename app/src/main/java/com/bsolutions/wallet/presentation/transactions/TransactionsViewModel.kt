@@ -100,10 +100,11 @@ class TransactionsViewModel @Inject constructor(
     ) { txs, accounts, categories, debts, (query, active) ->
         val now = nowMillisProvider()
         val since = active.period?.startMillis(now)
+        val until = active.period?.endMillis(now)
         val categoryNameById = categories.associate { it.id to it.name }
 
         val filteredTxs = txs
-            .filter { since == null || it.date >= since }
+            .filter { since == null || until == null || it.date in since..until }
             .filter { active.accountId == null || it.accountId == active.accountId }
             .filter { active.categoryId == null || it.categoryId == active.categoryId }
             .filter { active.type == null || it.type.equals(active.type, ignoreCase = true) }
@@ -207,19 +208,12 @@ class TransactionsViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Corrige un movimiento ya registrado.
-     *
-     * [newDate] llega solo cuando el usuario cambia la fecha a proposito. Si no, se
-     * conserva la que tenia: corregir el monto o la nota de algo de hace tres semanas no
-     * puede moverlo a hoy.
-     */
+    /** Corrige un movimiento sin cambiar la fecha con la que fue creado. */
     fun updateTransaction(
         original: Transaction,
         newAmount: Long,
         newCategoryId: String,
-        newNote: String,
-        newDate: Long = original.date
+        newNote: String
     ) {
         if (newAmount <= 0L) return
         viewModelScope.launch {
@@ -245,8 +239,7 @@ class TransactionsViewModel @Inject constructor(
                     original.copy(
                         amount = newAmount,
                         categoryId = finalCategoryId,
-                        note = newNote,
-                        date = newDate
+                        note = newNote
                     )
                 )
                 return@launch
@@ -254,8 +247,7 @@ class TransactionsViewModel @Inject constructor(
             val corrected = original.copy(
                 amount = newAmount,
                 categoryId = finalCategoryId,
-                note = newNote,
-                date = newDate
+                note = newNote
             )
             transactionRepository.updateTransactionWithBalance(corrected, oldAmount = original.amount)
             // Cambiar el monto de un movimiento atado mueve la deuda por la diferencia.

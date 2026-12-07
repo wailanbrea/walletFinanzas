@@ -152,7 +152,7 @@ class PlannedPaymentsViewModel @Inject constructor(
         ).orEmpty()
     }
 
-    private fun nextDate(from: Long, frequency: String): Long = nextDueDate(from, frequency)
+    private fun nextDate(from: Long, frequency: String): Long = catchUpToNextDueDate(from, frequency)
 }
 
 /**
@@ -202,4 +202,14 @@ internal fun nextDueDate(fromMillis: Long, frequency: String): Long {
     }
 
     return cal.timeInMillis
+}
+
+internal fun catchUpToNextDueDate(fromMillis: Long, frequency: String, referenceTime: Long = System.currentTimeMillis()): Long {
+    var next = nextDueDate(fromMillis, frequency)
+    while (next < referenceTime) {
+        val further = nextDueDate(next, frequency)
+        if (further <= next) break
+        next = further
+    }
+    return next
 }

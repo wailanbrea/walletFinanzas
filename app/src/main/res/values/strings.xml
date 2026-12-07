@@ -21,6 +21,7 @@
     <string name="drawer_home">Inicio</string>
     <string name="drawer_records">Registros</string>
     <string name="drawer_statistics">Estadísticas</string>
+    <string name="drawer_monthly_comparison">Comparación mensual</string>
     <string name="drawer_planned_payments">Movimientos planificados</string>
     <string name="drawer_budgets">Presupuestos</string>
     <string name="drawer_debts">Deudas</string>
@@ -123,6 +124,7 @@
     <string name="dashboard_filter_today">Hoy</string>
     <string name="dashboard_filter_this_week">Esta semana</string>
     <string name="dashboard_filter_this_month">Este mes</string>
+    <string name="dashboard_filter_last_month">Mes pasado</string>
     <string name="dashboard_filter_this_year">Este año</string>
     <string name="dashboard_filter_last_7_days">7 días</string>
     <string name="dashboard_filter_last_30_days">30 días</string>
@@ -443,10 +445,18 @@
     <string name="budgets_delete_confirm">Se eliminará el presupuesto de \"%1$s\". ¿Continuar?</string>
 
     <!-- Reportes -->
-    <string name="reports_subtitle">Resumen de tu actividad financiera</string>
+    <string name="reports_subtitle">Compara tus ingresos, gastos y balance de los últimos seis meses.</string>
     <string name="reports_no_expenses">Sin gastos aún</string>
     <string name="reports_total">Total</string>
     <string name="reports_income_vs_expenses">Ingresos vs Gastos</string>
+    <string name="reports_monthly_comparison_title">Ingresos y gastos por mes</string>
+    <string name="reports_monthly_comparison_help">Cada moneda se calcula por separado para no mezclar pesos, dólares o euros.</string>
+    <string name="reports_month_without_movements">Sin movimientos registrados.</string>
+    <string name="reports_income_distribution">Distribución de ingresos</string>
+    <string name="reports_expense_distribution">Distribución de gastos</string>
+    <string name="reports_balance">Balance</string>
+    <string name="reports_viewing_month">Detalle de %1$s</string>
+    <string name="reports_month_summary">Ingresos %1$s · Gastos %2$s</string>
     <string name="reports_category_details_title">Detalle de gastos por categoría</string>
     <string name="reports_category_details_empty">No hay gastos registrados en esta categoría.</string>
 
@@ -526,9 +536,29 @@
     <string name="notif_channel_desc">Recordatorios de pagos próximos o vencidos</string>
     <string name="notif_payment_due">Pago próximo: %1$s</string>
     <string name="notif_payment_overdue">Pago vencido: %1$s</string>
+    <string name="notif_income_due">Ingreso esperado: %1$s</string>
+    <string name="notif_income_overdue">Ingreso pendiente: %1$s</string>
     <string name="notif_payment_amount">Monto: %1$s · toca para abrir Wallet</string>
     <string name="notif_budget_exceeded">Presupuesto excedido: %1$s</string>
     <string name="notif_budget_over_by">Te pasaste por %1$s este mes</string>
+    <string name="notifications_title">Notificaciones</string>
+    <string name="notifications_empty_title">Todo al día</string>
+    <string name="notifications_empty_desc">No tienes alertas de presupuesto ni pagos pendientes.</string>
+    <string name="notifications_section_budgets">Alertas de presupuesto</string>
+    <string name="notifications_section_pending_movements">Movimientos detectados pendientes</string>
+    <string name="notifications_section_movements">Movimientos pendientes (%1$d)</string>
+    <string name="notifications_btn_classify">Clasificar</string>
+    <string name="notifications_btn_dont_classify">No clasificar</string>
+    <string name="notifications_btn_clear_all">Limpiar todas</string>
+    <string name="notifications_amount_pending">Monto por confirmar</string>
+    <string name="notifications_clear_all_title">¿Limpiar notificaciones de movimientos?</string>
+    <string name="notifications_clear_all_body">Los movimientos detectados se marcarán como revisados y no aparecerán en notificaciones. Ningún dato se eliminará de la app.</string>
+    <string name="notifications_clear_all_confirm">Limpiar</string>
+    <string name="notifications_section_planned">Recordatorios y vencimientos</string>
+    <string name="notifications_btn_review">Revisar</string>
+    <string name="notifications_btn_view_budget">Ver presupuestos</string>
+    <string name="notifications_btn_pay">Pagar</string>
+    <string name="notifications_btn_receive">Registrar cobro</string>
 
     <!-- Conexiones de correo -->
     <string name="email_connections_title">Sincronizar correo</string>
@@ -664,6 +694,9 @@
         <item quantity="other">Mostrando %1$d de %2$d movimientos pendientes.</item>
     </plurals>
     <string name="detected_movements_refresh">Actualizar movimientos detectados</string>
+    <string name="detected_movements_notification_access_title">La detección bancaria está desactivada</string>
+    <string name="detected_movements_notification_access_body">Android no está enviando las notificaciones bancarias a Wallet. Los correos conectados seguirán sincronizándose.</string>
+    <string name="detected_movements_notification_access_action">Activar detección bancaria</string>
     <string name="detected_movement_unknown_merchant">Comercio sin identificar</string>
     <string name="detected_movement_evidence">Evidencias</string>
     <string name="detected_movement_card">Tarjeta •••• %1$s</string>

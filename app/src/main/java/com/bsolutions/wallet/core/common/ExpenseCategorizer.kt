@@ -61,7 +61,7 @@ object ExpenseCategorizer {
         Regex("uber|taxi|didi|indriver|gasolina|combustible|peaje|parqueo|metro|guagua|omsa|transport|goma|mecanic|bonogas") to "cat_transporte",
         Regex("farmacia|carol|gbc|clinica|hospital|medic|dentista|laboratorio|salud|consulta|vacuna|pastilla|seguro medico|ars ") to "cat_salud",
         Regex("netflix|spotify|hbo|disney|cine|caribbean|entreten|juego|steam|concierto|teatro|bar |cerveza|discoteca|billar|karaoke") to "cat_entretenimiento",
-        Regex("edeeste|edenorte|edesur|luz|agua|caasd|internet|claro|altice|viva|wind|factura|servicio|telefon|cable|propano") to "cat_servicios",
+        Regex("edeeste|edenorte|edesur|luz|agua|caasd|internet|claro|altice|viva|wind|factura|servicio|telefon|cable|propano|dominio|hosting") to "cat_servicios",
         // Los couriers de RD: lo que se paga ahi es el envio de una compra por internet,
         // asi que cae del mismo lado que la compra. Si prefieres que vaya a tu propia
         // categoria (Amazon, por ejemplo), una regla tuya en Reglas de categorias manda

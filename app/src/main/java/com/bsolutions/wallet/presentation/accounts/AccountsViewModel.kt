@@ -196,9 +196,7 @@ internal fun creditCardDebt(balance: Long): Long = when {
 }
 
 internal fun availableCredit(balance: Long, creditLimit: Long?): Long {
-    val limit = (creditLimit ?: 0L).coerceAtLeast(0L)
-    if (balance > Long.MAX_VALUE - limit) return Long.MAX_VALUE
-    return (limit + balance).coerceAtLeast(0L)
+    return AccountBalances.availableCredit(balance, creditLimit)
 }
 
 /**

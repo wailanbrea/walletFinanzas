@@ -6,7 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.bsolutions.wallet.data.local.entity.AccountEntity
 import com.bsolutions.wallet.data.local.entity.CategoryEntity
 import com.bsolutions.wallet.core.notifications.NotificationCaptureData
-import com.bsolutions.wallet.core.notifications.InstalledBankingAppsDetector
+import com.bsolutions.wallet.core.notifications.InstalledNotificationAppsDetector
 import com.bsolutions.wallet.core.notifications.ParsedBankNotice
 import com.bsolutions.wallet.data.repository.BankNotificationRepository
 import com.bsolutions.wallet.data.repository.DetectedMovementRepository
@@ -148,10 +148,15 @@ class WalletOwnerIsolationTest {
 
     @Test
     fun installedKnownAppsAreSuggestedDisabledAndIdempotent() = runBlocking {
-        val installedPackages = setOf("com.qik.android.app", "com.popular.pinkapp")
+        val installedPackages = setOf(
+            "com.qik.android.app",
+            "com.popular.pinkapp",
+            "com.google.android.gm",
+            "com.microsoft.office.outlook"
+        )
         val repository = notificationRepository(installedPackages)
 
-        assertEquals(2, repository.discoverInstalledKnownApps())
+        assertEquals(4, repository.discoverInstalledKnownApps())
         assertEquals(0, repository.discoverInstalledKnownApps())
 
         val suggestions = repository.sources.first()
@@ -267,7 +272,7 @@ class WalletOwnerIsolationTest {
             dao = database.rawBankNoticeDao(),
             ownerScope = ownerScope,
             gson = Gson(),
-            installedAppsDetector = InstalledBankingAppsDetector(installedPackages::contains),
+            installedAppsDetector = InstalledNotificationAppsDetector(installedPackages::contains),
             detectedMovementRepository = DetectedMovementRepository(
                 database.detectedMovementDao(),
                 database.transactionDao()

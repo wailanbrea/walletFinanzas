@@ -49,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -59,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -66,9 +68,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bsolutions.wallet.R
+import com.bsolutions.wallet.core.notifications.BankNotificationAccess
 import com.bsolutions.wallet.data.local.entity.DetectedMovementEntity
 import com.bsolutions.wallet.domain.model.Account
+import com.bsolutions.wallet.domain.model.Category
 import com.bsolutions.wallet.presentation.common.walletTopBarColors
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -83,20 +90,38 @@ import java.util.Currency
 import java.util.Date
 import java.util.Locale
 
-private val IncomeGreen = Color(0xFF1B873F)
+internal val IncomeGreen = Color(0xFF1B873F)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetectedMovementsScreen(
     onOpenDrawer: () -> Unit,
+    onOpenBankNotificationSettings: () -> Unit,
     viewModel: DetectedMovementsViewModel = hiltViewModel()
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var bookingGroup by remember { mutableStateOf<DetectedMovementGroup?>(null) }
     var duplicateGroup by remember { mutableStateOf<DetectedMovementGroup?>(null) }
     var dismissGroup by remember { mutableStateOf<DetectedMovementGroup?>(null) }
     var showDateFilter by remember { mutableStateOf(false) }
+    var hasNotificationAccess by remember {
+        mutableStateOf(BankNotificationAccess.isGranted(context))
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        fun refreshNotificationAccess() {
+            hasNotificationAccess = BankNotificationAccess.isGranted(context)
+            if (hasNotificationAccess) BankNotificationAccess.requestReconnect(context)
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshNotificationAccess()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -179,7 +204,10 @@ fun DetectedMovementsScreen(
     bookingGroup?.let { group ->
         BookingDialog(
             group = group,
-            state = state,
+            accounts = state.accounts,
+            categories = state.categories,
+            currentUsdDopRateMicros = state.currentUsdDopRateMicros,
+            currentExchangeRates = state.currentExchangeRates,
             onDismiss = { bookingGroup = null },
             onConfirm = { request ->
                 bookingGroup = null
@@ -225,6 +253,8 @@ fun DetectedMovementsScreen(
 
             DetectedMovementsPhase.EMPTY -> EmptyState(
                 state = state,
+                hasNotificationAccess = hasNotificationAccess,
+                onOpenBankNotificationSettings = onOpenBankNotificationSettings,
                 onFilterSelected = viewModel::setDateFilter,
                 onDateSelected = { showDateFilter = true },
                 onClearDate = { viewModel.setCustomDate(null) },
@@ -236,6 +266,9 @@ fun DetectedMovementsScreen(
                 modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (!hasNotificationAccess) {
+                    item { NotificationAccessWarning(onOpenBankNotificationSettings) }
+                }
                 item {
                     DetectedMovementFilterHeader(
                         state = state,
@@ -265,6 +298,8 @@ fun DetectedMovementsScreen(
 @Composable
 private fun EmptyState(
     state: DetectedMovementsUiState,
+    hasNotificationAccess: Boolean,
+    onOpenBankNotificationSettings: () -> Unit,
     onFilterSelected: (DetectedMovementDateFilter) -> Unit,
     onDateSelected: () -> Unit,
     onClearDate: () -> Unit,
@@ -272,12 +307,39 @@ private fun EmptyState(
     modifier: Modifier = Modifier
 ) {
     Column(modifier.padding(horizontal = 16.dp)) {
+        if (!hasNotificationAccess) {
+            NotificationAccessWarning(onOpenBankNotificationSettings)
+        }
         DetectedMovementFilterHeader(state, onFilterSelected, onDateSelected, onClearDate, onToggleSort)
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Outlined.AccountBalance, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.detected_movements_empty_filtered))
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationAccessWarning(onOpenSettings: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.WarningAmber, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.detected_movements_notification_access_title),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Text(stringResource(R.string.detected_movements_notification_access_body))
+            Button(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.detected_movements_notification_access_action))
             }
         }
     }
@@ -392,7 +454,11 @@ private fun DetectedMovementCard(
                     formatAmount(movement.amountMinor, movement.currency, movement.direction),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = if (movement.direction == "income") IncomeGreen else MaterialTheme.colorScheme.error
+                    color = if (movement.amountMinor == null) MaterialTheme.colorScheme.onSurfaceVariant
+                    else if (movement.direction == "income") IncomeGreen
+                    else MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
@@ -561,36 +627,48 @@ private fun sourceColor(source: String): Color = when (source) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BookingDialog(
+internal fun BookingDialog(
     group: DetectedMovementGroup,
-    state: DetectedMovementsUiState,
+    accounts: List<Account>,
+    categories: List<Category>,
+    currentUsdDopRateMicros: Long?,
+    currentExchangeRates: com.bsolutions.wallet.core.network.ExchangeRates? = null,
     onDismiss: () -> Unit,
     onConfirm: (DetectedMovementBookingRequest) -> Unit
 ) {
     val root = group.root
     var direction by remember(root.id) { mutableStateOf(root.direction) }
-    val compatibleAccounts = state.accounts.filter { amountForAccount(root, it, state.currentUsdDopRateMicros) != null }
-    var accountId by remember(root.id, compatibleAccounts, state.currentUsdDopRateMicros) {
-        mutableStateOf(preselectedAccountId(root, compatibleAccounts, state.currentUsdDopRateMicros))
+    val compatibleAccounts = accounts.filter {
+        isAccountCurrencyCompatible(root, it, currentUsdDopRateMicros, currentExchangeRates)
+    }
+    var accountId by remember(root.id, compatibleAccounts, currentUsdDopRateMicros, currentExchangeRates) {
+        mutableStateOf(preselectedAccountId(root, compatibleAccounts, currentUsdDopRateMicros, currentExchangeRates))
     }
     val selectedAccount = compatibleAccounts.firstOrNull { it.id == accountId }
-    val automaticAmount = selectedAccount?.let { amountForAccount(root, it, state.currentUsdDopRateMicros) }
-    var amountText by remember(root.id, accountId) {
+    val automaticAmount = selectedAccount?.let {
+        amountForAccount(root, it, currentUsdDopRateMicros, currentExchangeRates)
+    }
+    var amountText by remember(root.id, accountId, automaticAmount) {
         mutableStateOf(automaticAmount?.let(::formatEditableAmount).orEmpty())
     }
     val amountMinor = parseAmount(amountText)
-    val usesCurrentUsdRate = selectedAccount != null &&
-        root.currency.equals("USD", ignoreCase = true) &&
-        selectedAccount?.currency.equals("DOP", ignoreCase = true) &&
-        state.currentUsdDopRateMicros != null
-    val usesHistoricalEstimate = selectedAccount != null &&
+    val activeConversionRateMicros = selectedAccount?.takeIf {
+        !root.currency.equals(it.currency, ignoreCase = true)
+    }?.let { account ->
+        currentExchangeRates?.rateMicros(root.currency, account.currency)
+            ?: currentUsdDopRateMicros.takeIf {
+                root.currency.equals("USD", ignoreCase = true) && account.currency.equals("DOP", ignoreCase = true)
+            }
+    }
+    val usesLiveRate = activeConversionRateMicros != null
+    val usesHistoricalEstimate = !usesLiveRate && selectedAccount != null &&
         !root.currency.equals(selectedAccount.currency, ignoreCase = true) &&
         root.baseCurrency.equals(selectedAccount.currency, ignoreCase = true)
-    val usesEstimatedAmount = usesCurrentUsdRate || usesHistoricalEstimate
-    var categoryId by remember(root.id, direction, root.suggestedCategoryId, state.categories) {
+    val usesEstimatedAmount = usesLiveRate || usesHistoricalEstimate
+    var categoryId by remember(root.id, direction, root.suggestedCategoryId, categories) {
         mutableStateOf(
             root.suggestedCategoryId?.takeIf { suggestion ->
-                state.categories.any { it.id == suggestion && it.accepts(direction) }
+                categories.any { it.id == suggestion && it.accepts(direction) }
             }.orEmpty()
         )
     }
@@ -677,12 +755,9 @@ private fun BookingDialog(
                         )
                     }
                 }
-                if (usesCurrentUsdRate) {
+                if (usesLiveRate && selectedAccount != null && !root.currency.isNullOrBlank()) {
                     Text(
-                        stringResource(
-                            R.string.detected_movement_current_rate,
-                            formatRate(state.currentUsdDopRateMicros)
-                        ),
+                        "Tasa actual: 1 ${root.currency.uppercase(Locale.ROOT)} = ${formatRate(activeConversionRateMicros)} ${selectedAccount.currency.uppercase(Locale.ROOT)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -699,7 +774,7 @@ private fun BookingDialog(
                 }
                 Text(stringResource(R.string.detected_movement_category), style = MaterialTheme.typography.labelLarge)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(state.categories.filter { it.accepts(direction) }, key = { it.id }) { category ->
+                    items(categories.filter { it.accepts(direction) }, key = { it.id }) { category ->
                         FilterChip(
                             selected = category.id == categoryId,
                             onClick = { categoryId = category.id },
@@ -743,24 +818,32 @@ private fun BookingDialog(
     )
 }
 
-private fun preselectedAccountId(
+internal fun preselectedAccountId(
     movement: DetectedMovementEntity,
     accounts: List<Account>,
-    usdDopRateMicros: Long?
+    usdDopRateMicros: Long?,
+    exchangeRates: com.bsolutions.wallet.core.network.ExchangeRates? = null
 ): String {
     val byCard = movement.last4Digits?.let { last4 -> accounts.filter { it.cardLastFour == last4 } }.orEmpty()
+    val usdAccounts = accounts.filter {
+        it.currency.equals("USD", ignoreCase = true) &&
+            isAccountCurrencyCompatible(movement, it, usdDopRateMicros, exchangeRates)
+    }
     val dopAccounts = accounts.filter {
-        it.currency.equals("DOP", ignoreCase = true) && amountForAccount(movement, it, usdDopRateMicros) != null
+        it.currency.equals("DOP", ignoreCase = true) &&
+            isAccountCurrencyCompatible(movement, it, usdDopRateMicros, exchangeRates)
     }
     return when {
         byCard.size == 1 -> byCard.single().id
         movement.currency.equals("USD", ignoreCase = true) && dopAccounts.isNotEmpty() -> dopAccounts.first().id
+        movement.currency.equals("EUR", ignoreCase = true) && usdAccounts.isNotEmpty() -> usdAccounts.first().id
+        movement.currency.equals("EUR", ignoreCase = true) && dopAccounts.isNotEmpty() -> dopAccounts.first().id
         accounts.size == 1 -> accounts.single().id
         else -> ""
     }
 }
 
-private fun com.bsolutions.wallet.domain.model.Category.accepts(direction: String): Boolean {
+internal fun com.bsolutions.wallet.domain.model.Category.accepts(direction: String): Boolean {
     val wanted = if (direction == "income") "INCOME" else "EXPENSE"
     return type == wanted || type == "BOTH"
 }
@@ -777,15 +860,15 @@ private fun formatRate(rateMicros: Long?): String = rateMicros?.let {
     BigDecimal.valueOf(it, 6).stripTrailingZeros().toPlainString()
 } ?: "—"
 
-private fun formatAmount(amountMinor: Long?, currencyCode: String?, direction: String): String {
-    if (amountMinor == null || currencyCode.isNullOrBlank()) return "—"
+internal fun formatAmount(amountMinor: Long?, currencyCode: String?, direction: String): String {
+    if (amountMinor == null || currencyCode.isNullOrBlank()) return "Monto por confirmar"
     val formatter = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("es-DO"))
     runCatching { formatter.currency = Currency.getInstance(currencyCode) }
     val value = formatter.format(BigDecimal.valueOf(amountMinor, 2))
     return if (direction == "income") "+$value" else "−$value"
 }
 
-private fun formatDate(epochMillis: Long): String = DateFormat.getDateTimeInstance(
+internal fun formatDate(epochMillis: Long): String = DateFormat.getDateTimeInstance(
     DateFormat.MEDIUM,
     DateFormat.SHORT,
     Locale.forLanguageTag("es-DO")

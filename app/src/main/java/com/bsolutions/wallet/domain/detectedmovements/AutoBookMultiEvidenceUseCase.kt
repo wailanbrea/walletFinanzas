@@ -5,6 +5,8 @@ import com.bsolutions.wallet.core.common.EmptyCategoryRules
 import com.bsolutions.wallet.core.common.ExpenseCategorizer
 import com.bsolutions.wallet.core.common.CategoryRuleRepository
 import com.bsolutions.wallet.core.database.WalletOwnerScope
+import com.bsolutions.wallet.core.network.ExchangeRates
+import com.bsolutions.wallet.core.network.UsdDopRateService
 import com.bsolutions.wallet.data.local.entity.DetectedMovementEntity
 import com.bsolutions.wallet.data.repository.DetectedMovementRepository
 import com.bsolutions.wallet.data.repository.EmailConnectionsRepository
@@ -41,7 +43,10 @@ class AutoBookMultiEvidenceUseCase @Inject constructor(
      * Registra los movimientos pendientes con ≥2 evidencias, cuenta identificada y
      * categoría resuelta. Devuelve el número de movimientos registrados.
      */
-    suspend fun execute(usdDopRateMicros: Long? = null): Int {
+    suspend fun execute(
+        usdDopRateMicros: Long? = null,
+        exchangeRates: ExchangeRates? = null
+    ): Int {
         val ownerId = ownerScope.currentOwnerId()
         val movements = detectedMovementRepository.getAllMovements(ownerId)
         val groups = movements.toActionableGroups().filter {
@@ -81,12 +86,16 @@ class AutoBookMultiEvidenceUseCase @Inject constructor(
                 direction = root.direction,
                 occurredAt = root.occurredAt
             )
-            if (book(request, usdDopRateMicros)) booked++
+            if (book(request, usdDopRateMicros, exchangeRates)) booked++
         }
         return booked
     }
 
-    private suspend fun book(request: DetectedMovementBookingRequest, usdDopRateMicros: Long?): Boolean {
+    private suspend fun book(
+        request: DetectedMovementBookingRequest,
+        usdDopRateMicros: Long?,
+        exchangeRates: ExchangeRates? = null
+    ): Boolean {
         val group = currentGroup(request.canonicalId) ?: return false
         val account = accountRepository.getAccount(request.accountId) ?: return false
         val category = categoryRepository.getCategory(request.categoryId) ?: return false
@@ -94,7 +103,7 @@ class AutoBookMultiEvidenceUseCase @Inject constructor(
         val type = request.direction.toTransactionType()
         if (category.type != type && category.type != "BOTH") return false
         if (request.amountMinor <= 0L) return false
-        if (amountForAccount(group.root, account, usdDopRateMicros) == null) return false
+        if (amountForAccount(group.root, account, usdDopRateMicros, exchangeRates) == null) return false
         if (request.occurredAt <= 0L) return false
 
         val transactionId = DetectedMovementRepository.transactionIdForCanonical(request.canonicalId)
@@ -176,11 +185,15 @@ data class DetectedMovementGroup(
 internal fun amountForAccount(
     movement: DetectedMovementEntity,
     account: Account,
-    usdDopRateMicros: Long?
+    usdDopRateMicros: Long?,
+    exchangeRates: ExchangeRates? = null
 ): Long? = when {
     movement.currency.equals(account.currency, ignoreCase = true) -> movement.amountMinor?.safeAbsoluteValue()
+    exchangeRates != null && movement.amountMinor != null &&
+        exchangeRates.rateMicros(movement.currency, account.currency) != null ->
+        exchangeRates.convertMinor(movement.amountMinor, movement.currency, account.currency)?.safeAbsoluteValue()
     movement.currency.equals("USD", ignoreCase = true) && account.currency.equals("DOP", ignoreCase = true) && usdDopRateMicros != null ->
-        movement.amountMinor?.let { com.bsolutions.wallet.core.network.UsdDopRateService.convertUsdMinorToDop(it, usdDopRateMicros) }?.safeAbsoluteValue()
+        movement.amountMinor?.let { UsdDopRateService.convertUsdMinorToDop(it, usdDopRateMicros) }?.safeAbsoluteValue()
     movement.baseCurrency.equals(account.currency, ignoreCase = true) -> movement.baseAmountMinor?.safeAbsoluteValue()
     else -> null
 }

@@ -67,7 +67,8 @@ internal data class DetectedMovementViewOptions(
     val filter: DetectedMovementDateFilter,
     val customDate: LocalDate?,
     val sortAscending: Boolean,
-    val usdDopRateMicros: Long?
+    val usdDopRateMicros: Long?,
+    val exchangeRates: com.bsolutions.wallet.core.network.ExchangeRates? = null
 )
 
 data class DetectedMovementsUiState(
@@ -79,6 +80,7 @@ data class DetectedMovementsUiState(
     val selectedDate: LocalDate? = null,
     val sortAscending: Boolean = false,
     val currentUsdDopRateMicros: Long? = null,
+    val currentExchangeRates: com.bsolutions.wallet.core.network.ExchangeRates? = null,
     val allActionableCount: Int = 0,
     val activeMovementId: String? = null,
     val isRefreshing: Boolean = false,
@@ -119,13 +121,20 @@ class DetectedMovementsViewModel @Inject constructor(
     private val dateFilterState = combine(selectedDateFilter, selectedDate, sortAscending, dateRefreshTick) { filter, customDate, ascending, _ ->
         DetectedMovementViewOptions(filter, customDate, ascending, null)
     }
-    private val currentUsdDopRateMicros = MutableStateFlow<Long?>(null)
-    private val viewOptionsState = combine(dateFilterState, currentUsdDopRateMicros) { options, rate ->
-        options.copy(usdDopRateMicros = rate)
+    private val currentExchangeRates = MutableStateFlow<com.bsolutions.wallet.core.network.ExchangeRates?>(null)
+    private val viewOptionsState = combine(dateFilterState, currentExchangeRates) { options, rates ->
+        options.copy(
+            usdDopRateMicros = rates?.usdToDopMicros,
+            exchangeRates = rates
+        )
     }
     internal var nowMillisProvider: () -> Long = System::currentTimeMillis
 
     init {
+        viewModelScope.launch {
+            // Cargar tasas de cambio de inmediato sin esperar a que termine la sincronización de correos.
+            currentExchangeRates.value = runCatching { usdDopRateService.currentRates() }.getOrNull()
+        }
         viewModelScope.launch {
             runCatching {
                 val ownerId = ownerScope.currentOwnerId()
@@ -154,6 +163,7 @@ class DetectedMovementsViewModel @Inject constructor(
                     selectedDate = options.customDate,
                     sortAscending = options.sortAscending,
                     currentUsdDopRateMicros = options.usdDopRateMicros,
+                    currentExchangeRates = options.exchangeRates,
                     allActionableCount = allGroups.size
                 )
             }.collect(_uiState)
@@ -166,7 +176,12 @@ class DetectedMovementsViewModel @Inject constructor(
         // el use case compartido, que también corre en el worker periódico y al abrir
         // la app. Antes este método solo corría aquí, así que un consumo con varias
         // evidencias quedaba esperando un toque del usuario.
-        runCatching { autoBookMultiEvidence.execute(_uiState.value.currentUsdDopRateMicros) }
+        runCatching {
+            autoBookMultiEvidence.execute(
+                usdDopRateMicros = _uiState.value.currentUsdDopRateMicros,
+                exchangeRates = _uiState.value.currentExchangeRates
+            )
+        }
     }
 
     fun refresh() {
@@ -174,6 +189,10 @@ class DetectedMovementsViewModel @Inject constructor(
         dateRefreshTick.value += 1L
         _uiState.value = _uiState.value.copy(isRefreshing = true, message = null)
         viewModelScope.launch {
+            // Consultar tasas primero para que USD/EUR estén disponibles de inmediato en el diálogo.
+            val initialRates = runCatching { usdDopRateService.currentRates() }.getOrNull()
+            if (initialRates != null) currentExchangeRates.value = initialRates
+
             val noticeFailure = runCatching {
                 bankNotificationRepository?.reconcileCapturedNotices()
             }.exceptionOrNull()
@@ -187,8 +206,8 @@ class DetectedMovementsViewModel @Inject constructor(
                 syncConnectedEmailAccounts()
                 emailConnectionsRepository.getCandidates()
             }.exceptionOrNull()
-            val currentRate = runCatching { usdDopRateService.currentRateMicros() }.getOrNull()
-            currentUsdDopRateMicros.value = currentRate
+            val rates = runCatching { usdDopRateService.currentRates() }.getOrNull()
+            if (rates != null) currentExchangeRates.value = rates
 
             // Lo recien llegado tambien se registra solo. Correr esto una sola vez en el
             // init dejaba fuera justo lo que acaba de entrar: comprabas, abrias la app, el
@@ -273,7 +292,14 @@ class DetectedMovementsViewModel @Inject constructor(
             "La categoría no corresponde al tipo de movimiento."
         }
         require(request.amountMinor > 0L) { "El monto debe ser mayor que cero." }
-        require(amountForAccount(group.root, account, _uiState.value.currentUsdDopRateMicros) != null) {
+        require(
+            isAccountCurrencyCompatible(
+                group.root,
+                account,
+                _uiState.value.currentUsdDopRateMicros,
+                _uiState.value.currentExchangeRates
+            )
+        ) {
             "La divisa detectada no es compatible con la cuenta."
         }
         require(request.occurredAt > 0L) { "La fecha del movimiento no es válida." }
@@ -375,8 +401,8 @@ class DetectedMovementsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(activeMovementId = canonicalId, message = null)
         viewModelScope.launch {
             val result = runCatching { action() }
-            val currentRate = runCatching { usdDopRateService.currentRateMicros() }.getOrNull()
-            currentUsdDopRateMicros.value = currentRate
+            val rates = runCatching { usdDopRateService.currentRates() }.getOrNull()
+            currentExchangeRates.value = rates
             _uiState.value = _uiState.value.copy(
                 activeMovementId = null,
                 message = result.getOrElse { error ->
@@ -391,12 +417,31 @@ class DetectedMovementsViewModel @Inject constructor(
     ) { "El movimiento ya no está pendiente." }
 }
 
+internal fun isAccountCurrencyCompatible(
+    movement: DetectedMovementEntity,
+    account: Account,
+    usdDopRateMicros: Long? = null,
+    exchangeRates: com.bsolutions.wallet.core.network.ExchangeRates? = null
+): Boolean = when {
+    movement.currency.equals(account.currency, ignoreCase = true) -> true
+    movement.currency.equals("USD", ignoreCase = true) && account.currency.equals("DOP", ignoreCase = true) -> true
+    movement.currency.equals("EUR", ignoreCase = true) &&
+        (account.currency.equals("USD", ignoreCase = true) || account.currency.equals("DOP", ignoreCase = true)) -> true
+    exchangeRates?.rateMicros(movement.currency, account.currency) != null -> true
+    movement.baseCurrency.equals(account.currency, ignoreCase = true) -> true
+    else -> false
+}
+
 internal fun amountForAccount(
     movement: DetectedMovementEntity,
     account: Account,
-    usdDopRateMicros: Long? = null
+    usdDopRateMicros: Long? = null,
+    exchangeRates: com.bsolutions.wallet.core.network.ExchangeRates? = null
 ): Long? = when {
     movement.currency.equals(account.currency, ignoreCase = true) -> movement.amountMinor?.safeAbsoluteValue()
+    exchangeRates != null && movement.amountMinor != null &&
+        exchangeRates.rateMicros(movement.currency, account.currency) != null ->
+        exchangeRates.convertMinor(movement.amountMinor, movement.currency, account.currency)?.safeAbsoluteValue()
     movement.currency.equals("USD", ignoreCase = true) && account.currency.equals("DOP", ignoreCase = true) && usdDopRateMicros != null ->
         movement.amountMinor?.let { UsdDopRateService.convertUsdMinorToDop(it, usdDopRateMicros) }?.safeAbsoluteValue()
     movement.baseCurrency.equals(account.currency, ignoreCase = true) -> movement.baseAmountMinor?.safeAbsoluteValue()

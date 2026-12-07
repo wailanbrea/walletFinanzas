@@ -1,4 +1,4 @@
-﻿package com.bsolutions.wallet.data.local.dao
+package com.bsolutions.wallet.data.local.dao
 
 import androidx.room.Dao
 import androidx.room.Insert
@@ -134,6 +134,12 @@ interface DetectedMovementDao {
 
     @Query("DELETE FROM detected_movements WHERE ownerId = :ownerId AND status != 'PENDING'")
     suspend fun purgeProcessedMovements(ownerId: String)
+
+    @Query(
+        "UPDATE detected_movements SET status = 'DISMISSED', needsSync = 0 " +
+            "WHERE ownerId = :ownerId AND status = 'PENDING'"
+    )
+    suspend fun dismissAllPending(ownerId: String): Int
 
     @Query("SELECT * FROM detected_movements WHERE ownerId = :ownerId ORDER BY occurredAt ASC")
     suspend fun getAll(ownerId: String): List<DetectedMovementEntity>

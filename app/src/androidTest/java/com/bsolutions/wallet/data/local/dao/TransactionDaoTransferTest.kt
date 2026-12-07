@@ -16,9 +16,9 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TransactionDaoTransferTest {
     // Las dos pruebas de executeTransfer se retiraron con la funcion: una transferencia
-    // son ahora dos movimientos normales, cada uno por insertWithBalance, porque el
-    // servidor no conoce el concepto de transferencia. Lo que probaban —que el saldo se
-    // mueve atomicamente y que un fallo no deja rastro— lo cubren las de aqui abajo.
+    // son ahora dos movimientos normales guardados como un lote, porque el servidor no
+    // conoce el concepto de transferencia. La atomicidad del lote se prueba en
+    // TransactionDaoAtomicityTest; aqui se cubre cada ajuste de saldo.
 
     private fun newDb(): WalletDatabase = Room.inMemoryDatabaseBuilder(
         InstrumentationRegistry.getInstrumentation().targetContext,

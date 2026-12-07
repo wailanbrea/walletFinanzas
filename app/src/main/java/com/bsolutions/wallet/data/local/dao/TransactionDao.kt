@@ -3,6 +3,7 @@ package com.bsolutions.wallet.data.local.dao;
 import androidx.room.*;
 import com.bsolutions.wallet.data.local.entity.PendingOperationEntity;
 import com.bsolutions.wallet.data.local.entity.TransactionEntity;
+import com.bsolutions.wallet.domain.model.TRANSFER_CATEGORY_ID;
 import kotlinx.coroutines.flow.Flow;
 
 @Dao
@@ -77,6 +78,13 @@ interface TransactionDao {
     @Query("SELECT balance FROM accounts WHERE ownerId = :ownerId AND id = :accountId AND isDeleted = 0")
     suspend fun getAccountBalance(ownerId: String, accountId: String): Long?
 
+    @Query(
+        "SELECT CASE WHEN type = 'CREDIT_CARD' " +
+            "THEN MAX(COALESCE(creditLimit, 0) + balance, 0) ELSE MAX(balance, 0) END " +
+            "FROM accounts WHERE ownerId = :ownerId AND id = :accountId AND isDeleted = 0"
+    )
+    suspend fun getAccountAvailableToSpend(ownerId: String, accountId: String): Long?
+
     @Query("SELECT COUNT(*) > 0 FROM categories WHERE ownerId = :ownerId AND id = :categoryId AND isDeleted = 0")
     suspend fun categoryExists(ownerId: String, categoryId: String): Boolean
     
@@ -109,10 +117,14 @@ interface TransactionDao {
         check(getAccountCurrency(transaction.ownerId, transaction.accountId) == transaction.currency) {
             "La cuenta ya no existe o cambió de moneda"
         }
-        if (transaction.categoryId.isNotBlank()) {
+        if (transaction.categoryId.isNotBlank() && transaction.categoryId != TRANSFER_CATEGORY_ID) {
             check(categoryExists(transaction.ownerId, transaction.categoryId)) { "La categoría ya no existe" }
         }
         val balance = checkNotNull(getAccountBalance(transaction.ownerId, transaction.accountId))
+        if (transaction.type == "EXPENSE" && transaction.categoryId == TRANSFER_CATEGORY_ID) {
+            val available = checkNotNull(getAccountAvailableToSpend(transaction.ownerId, transaction.accountId))
+            check(available >= transaction.amount) { "Fondos insuficientes para la transferencia" }
+        }
         when (transaction.type) {
             "INCOME" -> Math.addExact(balance, transaction.amount)
             "EXPENSE" -> Math.subtractExact(balance, transaction.amount)

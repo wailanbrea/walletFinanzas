@@ -195,6 +195,18 @@ private class FakeDetectedMovementDao : DetectedMovementDao {
         updateFlow()
     }
 
+    override suspend fun dismissAllPending(ownerId: String): Int {
+        var count = 0
+        movements.replaceAll { movement ->
+            if (movement.ownerId == ownerId && movement.status == "PENDING") {
+                count++
+                movement.copy(status = "DISMISSED", needsSync = false)
+            } else movement
+        }
+        updateFlow()
+        return count
+    }
+
     override suspend fun getAll(ownerId: String) = movements.filter { it.ownerId == ownerId }
 }
 

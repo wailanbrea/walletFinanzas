@@ -187,6 +187,7 @@ class TransactionPagingTest {
         override suspend fun getTransactionsForDebt(ownerId: String, debtId: String): List<TransactionEntity> = emptyList()
         override suspend fun getAccountCurrency(ownerId: String, accountId: String): String? = "DOP"
         override suspend fun getAccountBalance(ownerId: String, accountId: String): Long? = 0L
+        override suspend fun getAccountAvailableToSpend(ownerId: String, accountId: String): Long? = 0L
         override suspend fun categoryExists(ownerId: String, categoryId: String): Boolean = true
         override suspend fun insertTransaction(transaction: TransactionEntity) {}
         override suspend fun debitAccount(ownerId: String, accountId: String, amount: Long): Int = 1

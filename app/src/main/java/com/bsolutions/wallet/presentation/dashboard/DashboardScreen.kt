@@ -68,6 +68,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.bsolutions.wallet.R
 import com.bsolutions.wallet.core.common.MoneyFormat
 import com.bsolutions.wallet.core.common.MoneyParser
+import com.bsolutions.wallet.core.common.AccountBalances
 import com.bsolutions.wallet.core.designsystem.CurrencyDisplayTextStyle
 import com.bsolutions.wallet.domain.model.Account
 import com.bsolutions.wallet.domain.model.Category
@@ -806,6 +807,7 @@ private fun dashboardPeriodLabel(period: DashboardPeriodFilter): String = string
         DashboardPeriodFilter.TODAY -> R.string.dashboard_filter_today
         DashboardPeriodFilter.THIS_WEEK -> R.string.dashboard_filter_this_week
         DashboardPeriodFilter.THIS_MONTH -> R.string.dashboard_filter_this_month
+        DashboardPeriodFilter.LAST_MONTH -> R.string.dashboard_filter_last_month
         DashboardPeriodFilter.THIS_YEAR -> R.string.dashboard_filter_this_year
         DashboardPeriodFilter.LAST_7_DAYS -> R.string.dashboard_filter_last_7_days
         DashboardPeriodFilter.LAST_30_DAYS -> R.string.dashboard_filter_last_30_days
@@ -1475,9 +1477,12 @@ fun TransferFormSheet(
 
     val amount = MoneyParser.parseMinorUnits(amountStr) ?: 0L
     val fromAccount = accounts.find { it.id == fromAccountId }
+    val toAccount = accounts.find { it.id == toAccountId }
+    val available = fromAccount?.let(AccountBalances::availableToSpend) ?: 0L
     val valid = amount > 0L && fromAccountId.isNotEmpty() && toAccountId.isNotEmpty() &&
         fromAccountId != toAccountId &&
-        (fromAccount?.balance ?: 0L) >= amount
+        fromAccount?.currency == toAccount?.currency &&
+        available >= amount
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1537,12 +1542,12 @@ fun TransferFormSheet(
             )
             AccountDropdown(
                 label = stringResource(R.string.transfer_to),
-                accounts = accounts.filter { it.id != fromAccountId },
+                accounts = accounts.filter { it.id != fromAccountId && it.currency == fromAccount?.currency },
                 selectedId = toAccountId,
                 onSelect = { toAccountId = it }
             )
 
-            if (fromAccount != null && amount > 0L && fromAccount.balance < amount) {
+            if (fromAccount != null && amount > available) {
                 Text(
                     text = stringResource(R.string.transfer_insufficient, fromAccount.name),
                     style = MaterialTheme.typography.bodySmall,

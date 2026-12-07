@@ -105,12 +105,7 @@ val drawerItems = listOf(
     ),
     DrawerItem("accounts", R.string.nav_accounts, Icons.Outlined.AccountBalance, IconBlue),
     DrawerItem("budgets", R.string.drawer_budgets, Icons.Outlined.TableRows, IconRed),
-    DrawerItem(
-        "reports", R.string.drawer_statistics, Icons.Outlined.SsidChart, IconTeal,
-        subItems = listOf(
-            DrawerItem("reports", R.string.nav_reports, Icons.Outlined.PieChartOutline, IconTeal)
-        )
-    ),
+    DrawerItem("reports", R.string.drawer_monthly_comparison, Icons.Outlined.SsidChart, IconTeal),
     DrawerItem("planned_payments", R.string.drawer_planned_payments, Icons.Outlined.Update, IconOrange),
     DrawerItem("debts", R.string.drawer_debts, Icons.Outlined.MonetizationOn, IconRed),
     DrawerItem("goals", R.string.drawer_goals, Icons.Outlined.TrackChanges, IconTeal),

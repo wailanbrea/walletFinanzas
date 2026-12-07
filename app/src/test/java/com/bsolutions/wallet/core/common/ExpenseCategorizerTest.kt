@@ -47,6 +47,11 @@ class ExpenseCategorizerTest {
     }
 
     @Test
+    fun `dominios y hosting se clasifican como servicios`() {
+        assertEquals("cat_servicios", ExpenseCategorizer.categoryIdFor("Dominio Bsolutions", categories))
+    }
+
+    @Test
     fun `no asigna una categoria sin coincidencia`() {
         assertNull(ExpenseCategorizer.categoryIdFor("Movimiento desconocido 123", categories))
     }

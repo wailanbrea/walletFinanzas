@@ -6,6 +6,7 @@ import com.bsolutions.wallet.core.database.WalletDatabase
 import com.bsolutions.wallet.data.local.entity.AccountEntity
 import com.bsolutions.wallet.data.local.entity.PendingOperationEntity
 import com.bsolutions.wallet.data.local.entity.TransactionEntity
+import com.bsolutions.wallet.domain.model.TRANSFER_CATEGORY_ID
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -166,6 +167,102 @@ class TransactionDaoAtomicityTest {
         assertEquals(2, allTxs.size)
         val ids = allTxs.map { it.id }.toSet()
         assertEquals(setOf("tx-ok-1", "tx-ok-2"), ids)
+    }
+
+    @Test
+    fun transferBatch_rechecksCreditLimitAndRollsBackBothAccounts() = runTest {
+        val accounts = db.accountDao()
+        accounts.insertAccount(
+            AccountEntity(
+                id = "card",
+                name = "Tarjeta",
+                type = "CREDIT_CARD",
+                balance = -2_990_000L,
+                currency = "DOP",
+                creditLimit = 3_000_000L,
+                ownerId = "test-owner"
+            )
+        )
+        accounts.insertAccount(
+            AccountEntity(
+                id = "wallet",
+                name = "Cartera",
+                type = "CASH",
+                balance = 5_000L,
+                currency = "DOP",
+                ownerId = "test-owner"
+            )
+        )
+        val now = System.currentTimeMillis()
+        val outgoing = TransactionEntity(
+            id = "transfer-out",
+            accountId = "card",
+            amount = 20_000L,
+            type = "EXPENSE",
+            categoryId = TRANSFER_CATEGORY_ID,
+            date = now,
+            ownerId = "test-owner",
+            currency = "DOP"
+        )
+        val incoming = TransactionEntity(
+            id = "transfer-in",
+            accountId = "wallet",
+            amount = 20_000L,
+            type = "INCOME",
+            categoryId = TRANSFER_CATEGORY_ID,
+            date = now,
+            ownerId = "test-owner",
+            currency = "DOP"
+        )
+
+        val result = runCatching {
+            txDao.insertAllWithBalanceAndOps(listOf(outgoing, incoming), listOf(null, null))
+        }
+
+        assertEquals(true, result.isFailure)
+        assertEquals(-2_990_000L, accounts.getAccountById("test-owner", "card")!!.balance)
+        assertEquals(5_000L, accounts.getAccountById("test-owner", "wallet")!!.balance)
+        assertEquals(emptyList<TransactionEntity>(), txDao.getAllTransactionsOnce("test-owner"))
+    }
+
+    @Test
+    fun transferBatch_rollsBackSourceDebitWhenDestinationLegFails() = runTest {
+        val accounts = db.accountDao()
+        accounts.insertAccount(
+            AccountEntity("source", "Origen", "BANK", 100_000L, "DOP", ownerId = "test-owner")
+        )
+        accounts.insertAccount(
+            AccountEntity("destination", "Destino", "BANK", 5_000L, "DOP", ownerId = "test-owner")
+        )
+        val outgoing = TransactionEntity(
+            "rollback-out",
+            "source",
+            20_000L,
+            "EXPENSE",
+            TRANSFER_CATEGORY_ID,
+            1L,
+            ownerId = "test-owner",
+            currency = "DOP"
+        )
+        val invalidIncoming = TransactionEntity(
+            "rollback-in",
+            "destination",
+            20_000L,
+            "INCOME",
+            "missing-category",
+            1L,
+            ownerId = "test-owner",
+            currency = "DOP"
+        )
+
+        val result = runCatching {
+            txDao.insertAllWithBalanceAndOps(listOf(outgoing, invalidIncoming), listOf(null, null))
+        }
+
+        assertEquals(true, result.isFailure)
+        assertEquals(100_000L, accounts.getAccountById("test-owner", "source")!!.balance)
+        assertEquals(5_000L, accounts.getAccountById("test-owner", "destination")!!.balance)
+        assertEquals(emptyList<TransactionEntity>(), txDao.getAllTransactionsOnce("test-owner"))
     }
 
     @Test

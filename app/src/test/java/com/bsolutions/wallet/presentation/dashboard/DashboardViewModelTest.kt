@@ -230,6 +230,7 @@ class DashboardViewModelTest {
             DashboardPeriodFilter.TODAY to LocalDate.of(2026, 7, 20),
             DashboardPeriodFilter.THIS_WEEK to LocalDate.of(2026, 7, 20),
             DashboardPeriodFilter.THIS_MONTH to LocalDate.of(2026, 7, 1),
+            DashboardPeriodFilter.LAST_MONTH to LocalDate.of(2026, 6, 1),
             DashboardPeriodFilter.THIS_YEAR to LocalDate.of(2026, 1, 1),
             DashboardPeriodFilter.LAST_7_DAYS to LocalDate.of(2026, 7, 14),
             DashboardPeriodFilter.LAST_30_DAYS to LocalDate.of(2026, 6, 21),
@@ -243,6 +244,19 @@ class DashboardViewModelTest {
             val actual = Instant.ofEpochMilli(period.startMillis(now, zone)).atZone(zone).toLocalDate()
             assertEquals(period.name, date, actual)
         }
+    }
+
+    @Test
+    fun `mes pasado termina antes del primer dia del mes actual`() {
+        val zone = ZoneId.of("UTC")
+        val now = Instant.parse("2026-07-20T15:30:00Z").toEpochMilli()
+
+        val end = Instant.ofEpochMilli(DashboardPeriodFilter.LAST_MONTH.endMillis(now, zone))
+            .atZone(zone)
+
+        assertEquals(LocalDate.of(2026, 6, 30), end.toLocalDate())
+        assertEquals(23, end.hour)
+        assertEquals(59, end.minute)
     }
 
     @Test
@@ -356,6 +370,80 @@ class DashboardViewModelTest {
         assertEquals(emptyList<Category>(), categories.activeCategories)
     }
 
+    @Test
+    fun `transferencia desde tarjeta guarda ambos movimientos en un solo lote atomico`() = runTest {
+        val transactions = FakeTransactionRepository(emptyList())
+        val viewModel = DashboardViewModel(
+            FakeAccountRepository(
+                listOf(
+                    Account("card", "Tarjeta", "CREDIT_CARD", -40_000L, "DOP", creditLimit = 3_000_000L),
+                    Account("wallet", "Cartera", "CASH", 0L, "DOP")
+                )
+            ),
+            transactions,
+            FakeCategoryRepository(listOf(Category("food", "Alimentación", "restaurant", "#1B873F"))),
+            FakeUserProfilePreferences(),
+            FakeDebtRepository(),
+            FakeGoalRepository()
+        )
+
+        viewModel.transfer("card", "wallet", 30_000L, "")
+        advanceUntilIdle()
+
+        assertEquals(0, transactions.singleBalanceInsertions)
+        assertEquals(1, transactions.batchBalanceInsertions)
+        assertEquals(listOf("EXPENSE", "INCOME"), transactions.transactions.value.map { it.type })
+        assertEquals(listOf("card", "wallet"), transactions.transactions.value.map { it.accountId })
+    }
+
+    @Test
+    fun `transferencia desde tarjeta rechaza monto mayor al credito disponible`() = runTest {
+        val transactions = FakeTransactionRepository(emptyList())
+        val viewModel = DashboardViewModel(
+            FakeAccountRepository(
+                listOf(
+                    Account("card", "Tarjeta", "CREDIT_CARD", -2_990_000L, "DOP", creditLimit = 3_000_000L),
+                    Account("wallet", "Cartera", "CASH", 0L, "DOP")
+                )
+            ),
+            transactions,
+            FakeCategoryRepository(listOf(Category("food", "Alimentación", "restaurant", "#1B873F"))),
+            FakeUserProfilePreferences(),
+            FakeDebtRepository(),
+            FakeGoalRepository()
+        )
+
+        viewModel.transfer("card", "wallet", 20_000L, "")
+        advanceUntilIdle()
+
+        assertEquals(0, transactions.batchBalanceInsertions)
+        assertEquals(emptyList<Transaction>(), transactions.transactions.value)
+    }
+
+    @Test
+    fun `transferencia rechaza cuentas con monedas distintas`() = runTest {
+        val transactions = FakeTransactionRepository(emptyList())
+        val viewModel = DashboardViewModel(
+            FakeAccountRepository(
+                listOf(
+                    Account("dop", "Pesos", "BANK", 100_000L, "DOP"),
+                    Account("usd", "Dólares", "BANK", 100_000L, "USD")
+                )
+            ),
+            transactions,
+            FakeCategoryRepository(listOf(Category("food", "Alimentación", "restaurant", "#1B873F"))),
+            FakeUserProfilePreferences(),
+            FakeDebtRepository(),
+            FakeGoalRepository()
+        )
+
+        viewModel.transfer("dop", "usd", 20_000L, "")
+        advanceUntilIdle()
+
+        assertEquals(0, transactions.batchBalanceInsertions)
+        assertEquals(emptyList<Transaction>(), transactions.transactions.value)
+    }
+
     // --- Fakes ---
 
     private class FakeAccountRepository(initial: List<Account>) : AccountRepository {
@@ -373,6 +461,8 @@ class DashboardViewModelTest {
 
     private class FakeTransactionRepository(initial: List<Transaction>) : TransactionRepository {
         val transactions = MutableStateFlow(initial)
+        var singleBalanceInsertions = 0
+        var batchBalanceInsertions = 0
         override fun getTransactions(): Flow<List<Transaction>> = transactions
         override fun getTransactionsByAccount(accountId: String): Flow<List<Transaction>> = transactions
         override fun getTransactionsPaging(ownerId: String, accountId: String): androidx.paging.PagingSource<Int, Transaction> =
@@ -385,12 +475,18 @@ class DashboardViewModelTest {
         override suspend fun getTransactionsForDebt(debtId: String): List<Transaction> =
             transactions.value.filter { it.debtId == debtId }
         override suspend fun addTransaction(transaction: Transaction) { transactions.value += transaction }
-        override suspend fun addTransactionWithBalance(transaction: Transaction) { transactions.value += transaction }
+        override suspend fun addTransactionWithBalance(transaction: Transaction) {
+            singleBalanceInsertions++
+            transactions.value += transaction
+        }
         override suspend fun updateTransaction(transaction: Transaction) { transactions.value = transactions.value.map { if (it.id == transaction.id) transaction else it } }
         override suspend fun updateTransactionWithBalance(transaction: Transaction, oldAmount: Long) { transactions.value = transactions.value.map { if (it.id == transaction.id) transaction else it } }
         override suspend fun deleteTransaction(id: String) { transactions.value = transactions.value.filterNot { it.id == id } }
         override suspend fun deleteTransactionWithBalance(transaction: Transaction) { transactions.value = transactions.value.filterNot { it.id == transaction.id } }
-        override suspend fun addTransactionsWithBalance(transactions: List<Transaction>) { this.transactions.value += transactions }
+        override suspend fun addTransactionsWithBalance(transactions: List<Transaction>) {
+            batchBalanceInsertions++
+            this.transactions.value += transactions
+        }
     }
 
     private class FakeUserProfilePreferences : UserProfilePreferences {

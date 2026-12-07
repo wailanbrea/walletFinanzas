@@ -7,35 +7,44 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class KnownBankingApp(
+data class KnownNotificationApp(
     val packageName: String,
     val displayName: String
 )
 
 /**
- * Lista cerrada de apps financieras dominicanas que pueden producir movimientos.
+ * Lista cerrada de apps financieras y de correo que pueden producir movimientos.
  * Una coincidencia solo crea una sugerencia desactivada; nunca autoriza la captura.
  */
-object KnownBankingApps {
-    val supported: List<KnownBankingApp> = listOf(
-        KnownBankingApp("com.banreservas.tubancoappmobile", "Banreservas"),
-        KnownBankingApp("com.qik.android.app", "Qik Banco Digital"),
-        KnownBankingApp("com.popular.app.android", "Banco Popular"),
-        KnownBankingApp("com.artech.infocorp_bhd.bhd", "Móvil Banking BHD"),
-        KnownBankingApp("com.sii.bdi", "BDI App"),
-        KnownBankingApp("com.popular.joven", "gnial — Banco Popular"),
-        KnownBankingApp("com.popular.pinkapp", "Toke — Banco Popular")
+object KnownNotificationApps {
+    val supported: List<KnownNotificationApp> = listOf(
+        KnownNotificationApp("com.banreservas.tubancoappmobile", "Banreservas"),
+        KnownNotificationApp("com.qik.android.app", "Qik Banco Digital"),
+        KnownNotificationApp("com.popular.app.android", "Banco Popular"),
+        KnownNotificationApp("com.artech.infocorp_bhd.bhd", "Móvil Banking BHD"),
+        KnownNotificationApp("com.sii.bdi", "BDI App"),
+        KnownNotificationApp("com.popular.joven", "gnial — Banco Popular"),
+        KnownNotificationApp("com.popular.pinkapp", "Toke — Banco Popular"),
+        KnownNotificationApp(NfcWalletApps.GOOGLE_WALLET, "Google Wallet (pagos NFC)"),
+        KnownNotificationApp(NfcWalletApps.SAMSUNG_WALLET, "Samsung Wallet (pagos NFC)"),
+        KnownNotificationApp("com.paypal.android.p2pmobile", "PayPal"),
+        KnownNotificationApp("com.google.android.gm", "Gmail"),
+        KnownNotificationApp("com.microsoft.office.outlook", "Microsoft Outlook / Hotmail"),
+        KnownNotificationApp("com.yahoo.mobile.client.android.mail", "Yahoo Mail"),
+        KnownNotificationApp("com.samsung.android.email.provider", "Samsung Email"),
+        KnownNotificationApp("me.proton.android.mail", "Proton Mail"),
+        KnownNotificationApp("com.fsck.k9", "K-9 Mail")
     )
 
     init {
-        check(supported.map(KnownBankingApp::packageName).distinct().size == supported.size) {
-            "El catálogo de apps bancarias contiene paquetes duplicados."
+        check(supported.map(KnownNotificationApp::packageName).distinct().size == supported.size) {
+            "El catálogo de fuentes de notificación contiene paquetes duplicados."
         }
     }
 }
 
 @Singleton
-class InstalledBankingAppsDetector internal constructor(
+class InstalledNotificationAppsDetector internal constructor(
     private val isPackageInstalled: (String) -> Boolean
 ) {
     @Inject
@@ -43,8 +52,8 @@ class InstalledBankingAppsDetector internal constructor(
         isPackageInstalled = { packageName -> context.isPackageInstalled(packageName) }
     )
 
-    fun detect(): List<KnownBankingApp> =
-        KnownBankingApps.supported.filter { isPackageInstalled(it.packageName) }
+    fun detect(): List<KnownNotificationApp> =
+        KnownNotificationApps.supported.filter { isPackageInstalled(it.packageName) }
 }
 
 private fun Context.isPackageInstalled(packageName: String): Boolean = try {

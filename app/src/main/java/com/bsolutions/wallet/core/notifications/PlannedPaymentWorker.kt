@@ -63,8 +63,21 @@ class PlannedPaymentWorker @AssistedInject constructor(
 
         ensureChannel()
         val manager = NotificationManagerCompat.from(applicationContext)
+        val prefs = applicationContext.getSharedPreferences(PREFS_COOLDOWN, Context.MODE_PRIVATE)
+        val cooldownMs = TimeUnit.HOURS.toMillis(24)
+        val maxOverdueAgeMs = TimeUnit.DAYS.toMillis(60)
+
+        val calNow = Calendar.getInstance()
+        val currentYear = calNow.get(Calendar.YEAR)
+        val currentMonth = calNow.get(Calendar.MONTH)
 
         exceededBudgets.forEach { (categoryName, overAmount) ->
+            val budgetKey = "budget_${categoryName}_${currentYear}_${currentMonth}"
+            val lastNotifiedAt = prefs.getLong(budgetKey, 0L)
+            if (now - lastNotifiedAt < cooldownMs) {
+                return@forEach
+            }
+
             val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
                 .setContentTitle(applicationContext.getString(R.string.notif_budget_exceeded, categoryName))
@@ -76,14 +89,33 @@ class PlannedPaymentWorker @AssistedInject constructor(
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .build()
             manager.notify("budget_$categoryName".hashCode(), notification)
+            prefs.edit().putLong(budgetKey, now).apply()
         }
 
         duePayments.forEach { payment ->
             val overdue = payment.nextDueDate < now
-            val title = applicationContext.getString(
-                if (overdue) R.string.notif_payment_overdue else R.string.notif_payment_due,
-                payment.name
-            )
+
+            // Si venció hace más de 60 días, no spamear indefinidamente
+            if (overdue && (now - payment.nextDueDate > maxOverdueAgeMs)) {
+                return@forEach
+            }
+
+            // Cooldown de 24 horas por pago y por ciclo de vencimiento
+            val paymentKey = "payment_${payment.id}_${payment.nextDueDate}"
+            val lastNotifiedAt = prefs.getLong(paymentKey, 0L)
+            if (now - lastNotifiedAt < cooldownMs) {
+                return@forEach
+            }
+
+            val isIncome = payment.type == "INCOME"
+            val titleRes = when {
+                isIncome && overdue -> R.string.notif_income_overdue
+                isIncome -> R.string.notif_income_due
+                overdue -> R.string.notif_payment_overdue
+                else -> R.string.notif_payment_due
+            }
+
+            val title = applicationContext.getString(titleRes, payment.name)
             val text = applicationContext.getString(
                 R.string.notif_payment_amount,
                 MoneyFormat.format(payment.amount)
@@ -99,6 +131,7 @@ class PlannedPaymentWorker @AssistedInject constructor(
                 .build()
 
             manager.notify(payment.id.hashCode(), notification)
+            prefs.edit().putLong(paymentKey, now).apply()
         }
 
         return Result.success()
@@ -158,5 +191,6 @@ class PlannedPaymentWorker @AssistedInject constructor(
     companion object {
         const val CHANNEL_ID = "planned_payments"
         const val WORK_NAME = "planned_payments_check"
+        const val PREFS_COOLDOWN = "planned_payment_worker_cooldown"
     }
 }

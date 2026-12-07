@@ -41,6 +41,19 @@ class AccountBalancesTest {
     }
 
     @Test
+    fun `a credit card transfer uses available credit instead of its negative balance`() {
+        val tarjeta = creditCard(id = "card", debt = 40_000, limit = 3_000_000)
+
+        assertEquals(2_960_000L, AccountBalances.availableToSpend(tarjeta))
+    }
+
+    @Test
+    fun `a regular account transfer only uses its positive balance`() {
+        assertEquals(22_000L, AccountBalances.availableToSpend(account("bank", 22_000L)))
+        assertEquals(0L, AccountBalances.availableToSpend(account("overdrawn", -1L)))
+    }
+
+    @Test
     fun `foreign currency accounts stay out of the base total`() {
         val pesos = account(id = "a1", balance = 50_000)
         val dolares = account(id = "a2", balance = 30_000, currency = "USD")

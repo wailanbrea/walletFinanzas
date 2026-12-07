@@ -34,7 +34,6 @@ import com.bsolutions.wallet.R
 import com.bsolutions.wallet.presentation.common.walletTopBarColors
 import com.bsolutions.wallet.core.common.MoneyFormat
 import com.bsolutions.wallet.core.common.MoneyParser
-import com.bsolutions.wallet.core.common.withDateKeepingTime
 import com.bsolutions.wallet.core.designsystem.CurrencyDisplayTextStyle
 import com.bsolutions.wallet.domain.model.Account
 import com.bsolutions.wallet.domain.model.Category
@@ -46,7 +45,6 @@ import com.bsolutions.wallet.presentation.dashboard.DashboardPeriodFilter
 import com.bsolutions.wallet.presentation.dashboard.TransactionItem
 import com.bsolutions.wallet.presentation.dashboard.getIconForName
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -100,8 +98,8 @@ fun TransactionsScreen(
             account = uiState.accounts.find { it.id == tx.accountId },
             categories = uiState.categories,
             onDismiss = { selectedTransaction = null },
-            onUpdate = { newAmount, newCatId, newNote, newDate ->
-                viewModel.updateTransaction(tx, newAmount, newCatId, newNote, newDate)
+            onUpdate = { newAmount, newCatId, newNote ->
+                viewModel.updateTransaction(tx, newAmount, newCatId, newNote)
                 selectedTransaction = null
             },
             onDelete = {
@@ -390,7 +388,7 @@ fun TransactionDetailSheet(
     account: Account?,
     categories: List<Category>,
     onDismiss: () -> Unit,
-    onUpdate: (newAmount: Long, newCategoryId: String, newNote: String, newDate: Long) -> Unit,
+    onUpdate: (newAmount: Long, newCategoryId: String, newNote: String) -> Unit,
     onDelete: () -> Unit,
     /** Deuda a la que pertenece este movimiento, si ya está atado a una. */
     linkedDebt: Debt? = null,
@@ -411,10 +409,7 @@ fun TransactionDetailSheet(
         mutableStateOf(transaction.categoryId.takeIf { id -> categories.any { it.id == id } }.orEmpty())
     }
     var confirmDelete by remember { mutableStateOf(false) }
-    // Arranca en la del movimiento, no en hoy: corregir el monto no puede moverlo de dia.
-    var editedDate by remember(transaction.id) { mutableStateOf(transaction.date) }
-    var showDatePicker by remember { mutableStateOf(false) }
-    var showTimePicker by remember { mutableStateOf(false) }
+    // La fecha del movimiento es inmutable después de crearlo.
 
     val category = categories.find { it.id == transaction.categoryId }
     val dateStr = SimpleDateFormat("dd MMMM yyyy, hh:mm a", LocalConfiguration.current.locales[0]).format(Date(transaction.date))
@@ -429,71 +424,6 @@ fun TransactionDetailSheet(
         "INCOME" -> MaterialTheme.colorScheme.secondary
         "TRANSFER" -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.error
-    }
-
-    if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = editedDate)
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        // Se conserva la hora original: el selector solo devuelve el dia, y
-                        // guardar todo a medianoche baraja el orden dentro de esa fecha.
-                        datePickerState.selectedDateMillis?.let { picked ->
-                            editedDate = withDateKeepingTime(editedDate, picked)
-                        }
-                        showDatePicker = false
-                    },
-                    enabled = datePickerState.selectedDateMillis != null
-                ) { Text(stringResource(R.string.common_accept)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-
-    if (showTimePicker) {
-        val calendar = Calendar.getInstance().apply { timeInMillis = editedDate }
-        val timePickerState = rememberTimePickerState(
-            initialHour = calendar.get(Calendar.HOUR_OF_DAY),
-            initialMinute = calendar.get(Calendar.MINUTE),
-            is24Hour = false
-        )
-        DatePickerDialog(
-            onDismissRequest = { showTimePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        editedDate = Calendar.getInstance().apply {
-                            timeInMillis = editedDate
-                            set(Calendar.HOUR_OF_DAY, timePickerState.hour)
-                            set(Calendar.MINUTE, timePickerState.minute)
-                            set(Calendar.SECOND, 0)
-                            set(Calendar.MILLISECOND, 0)
-                        }.timeInMillis
-                        showTimePicker = false
-                    }
-                ) { Text(stringResource(R.string.common_accept)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                TimePicker(state = timePickerState)
-            }
-        }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -568,36 +498,7 @@ fun TransactionDetailSheet(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                // La fecha se puede corregir, pero hay que ir a buscarla: viene puesta la
-                // que ya tenia el movimiento y solo cambia si se toca a proposito.
-                Text(stringResource(R.string.tx_date), style = MaterialTheme.typography.labelLarge)
-                // Dia y hora por separado. La hora hace falta de verdad: es lo que ordena
-                // los movimientos del mismo dia, y sin poder tocarla, arreglar una fecha
-                // mal puesta dejaba el movimiento en su dia pero a una hora inventada.
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { showDatePicker = true },
-                        modifier = Modifier.weight(1f).height(48.dp),
-                        shape = RoundedCornerShape(24.dp)
-                    ) {
-                        Text(
-                            SimpleDateFormat("dd MMM yyyy", LocalConfiguration.current.locales[0])
-                                .format(Date(editedDate)),
-                            maxLines = 1
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { showTimePicker = true },
-                        modifier = Modifier.weight(1f).height(48.dp),
-                        shape = RoundedCornerShape(24.dp)
-                    ) {
-                        Text(
-                            SimpleDateFormat("hh:mm a", LocalConfiguration.current.locales[0])
-                                .format(Date(editedDate)),
-                            maxLines = 1
-                        )
-                    }
-                }
+                DetailRow(label = stringResource(R.string.tx_date), value = dateStr)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { isEditing = false },
@@ -607,7 +508,7 @@ fun TransactionDetailSheet(
                     Button(
                         onClick = {
                             val amount = MoneyParser.parseMinorUnits(amountStr) ?: 0L
-                            if (amount > 0) onUpdate(amount, selectedCategoryId, note, editedDate)
+                            if (amount > 0) onUpdate(amount, selectedCategoryId, note)
                         },
                         enabled = (MoneyParser.parseMinorUnits(amountStr) ?: 0L) > 0L,
                         modifier = Modifier.weight(1f).height(48.dp),
@@ -1036,6 +937,7 @@ private fun periodFilterLabels(): Map<DashboardPeriodFilter, String> = mapOf(
     DashboardPeriodFilter.TODAY to stringResource(R.string.dashboard_filter_today),
     DashboardPeriodFilter.THIS_WEEK to stringResource(R.string.dashboard_filter_this_week),
     DashboardPeriodFilter.THIS_MONTH to stringResource(R.string.tx_filter_month),
+    DashboardPeriodFilter.LAST_MONTH to stringResource(R.string.dashboard_filter_last_month),
     DashboardPeriodFilter.THIS_YEAR to stringResource(R.string.dashboard_filter_this_year),
     DashboardPeriodFilter.LAST_7_DAYS to stringResource(R.string.dashboard_filter_last_7_days),
     DashboardPeriodFilter.LAST_30_DAYS to stringResource(R.string.dashboard_filter_last_30_days),

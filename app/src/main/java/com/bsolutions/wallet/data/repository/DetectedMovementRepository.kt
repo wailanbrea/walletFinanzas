@@ -270,6 +270,10 @@ class DetectedMovementRepository @Inject constructor(
         dao.updateCanonicalGroupStatus(ownerId, canonicalId, "DISMISSED", needsSync = false)
     }
 
+    suspend fun dismissAllPendingMovements(ownerId: String = WALLET_GUEST_OWNER_ID): Int = ingestionMutex.withLock {
+        dao.dismissAllPending(ownerId)
+    }
+
     suspend fun completeBookingReview(
         canonicalId: String,
         reviewedEvidenceIds: Set<String>,

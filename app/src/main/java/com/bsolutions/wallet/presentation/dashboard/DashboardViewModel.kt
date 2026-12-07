@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.bsolutions.wallet.core.common.CategoryRuleRepository
 import com.bsolutions.wallet.core.common.EmptyCategoryRules
 import com.bsolutions.wallet.core.common.ExpenseCategorizer
+import com.bsolutions.wallet.core.common.AccountBalances
 import com.bsolutions.wallet.domain.model.Account
 import com.bsolutions.wallet.domain.model.Category
 import com.bsolutions.wallet.data.preferences.UserProfilePreferences
@@ -55,6 +56,7 @@ enum class DashboardPeriodFilter {
     TODAY,
     THIS_WEEK,
     THIS_MONTH,
+    LAST_MONTH,
     THIS_YEAR,
     LAST_7_DAYS,
     LAST_30_DAYS,
@@ -69,6 +71,7 @@ enum class DashboardPeriodFilter {
             TODAY -> today
             THIS_WEEK -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             THIS_MONTH -> today.withDayOfMonth(1)
+            LAST_MONTH -> today.minusMonths(1).withDayOfMonth(1)
             THIS_YEAR -> today.withDayOfYear(1)
             LAST_7_DAYS -> today.minusDays(6)
             LAST_30_DAYS -> today.minusDays(29)
@@ -86,6 +89,7 @@ enum class DashboardPeriodFilter {
             TODAY -> today
             THIS_WEEK -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusDays(6)
             THIS_MONTH -> today.with(TemporalAdjusters.lastDayOfMonth())
+            LAST_MONTH -> today.withDayOfMonth(1).minusDays(1)
             THIS_YEAR -> today.with(TemporalAdjusters.lastDayOfYear())
             else -> today
         }
@@ -246,6 +250,8 @@ class DashboardViewModel @Inject constructor(
         viewModelScope.launch {
             val from = accountRepository.getAccount(fromAccountId) ?: return@launch
             val to = accountRepository.getAccount(toAccountId) ?: return@launch
+            if (from.currency != to.currency) return@launch
+            if (AccountBalances.availableToSpend(from) < amount) return@launch
             val now = System.currentTimeMillis()
             val label = note.ifBlank { "Transferencia ${from.name} → ${to.name}" }
 
@@ -254,31 +260,30 @@ class DashboardViewModel @Inject constructor(
             // la operacion nunca llegaba, y al sincronizar los saldos volvian del
             // servidor como si no se hubiera hecho.
             //
-            // Van por addTransactionWithBalance, que ajusta el saldo y encola la subida;
-            // executeTransfer escribia en local sin encolar nada, que era el fallo.
+            // El lote ajusta ambos saldos y encola ambas subidas en una sola transaccion.
             val base = UUID.randomUUID().toString()
-            transactionRepository.addTransactionWithBalance(
-                Transaction(
-                    id = "$base-out",
-                    accountId = fromAccountId,
-                    amount = amount,
-                    type = "EXPENSE",
-                    categoryId = TRANSFER_CATEGORY_ID,
-                    date = now,
-                    note = label,
-                    currency = from.currency
-                )
-            )
-            transactionRepository.addTransactionWithBalance(
-                Transaction(
-                    id = "$base-in",
-                    accountId = toAccountId,
-                    amount = amount,
-                    type = "INCOME",
-                    categoryId = TRANSFER_CATEGORY_ID,
-                    date = now,
-                    note = label,
-                    currency = to.currency
+            transactionRepository.addTransactionsWithBalance(
+                listOf(
+                    Transaction(
+                        id = "$base-out",
+                        accountId = fromAccountId,
+                        amount = amount,
+                        type = "EXPENSE",
+                        categoryId = TRANSFER_CATEGORY_ID,
+                        date = now,
+                        note = label,
+                        currency = from.currency
+                    ),
+                    Transaction(
+                        id = "$base-in",
+                        accountId = toAccountId,
+                        amount = amount,
+                        type = "INCOME",
+                        categoryId = TRANSFER_CATEGORY_ID,
+                        date = now,
+                        note = label,
+                        currency = to.currency
+                    )
                 )
             )
         }

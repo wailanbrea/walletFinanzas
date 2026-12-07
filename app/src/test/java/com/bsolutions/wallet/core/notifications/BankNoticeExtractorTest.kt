@@ -62,4 +62,63 @@ class BankNoticeExtractorTest {
 
         assertNull(parsed)
     }
+
+    @Test
+    fun `parse Banreservas payroll deposit notice correctly as income`() {
+        val title = "Notificaciones"
+        val body = "Banreservas le notifica que se ha acreditado un pago de nomina por RD$ 22,173.10 en su cuenta **4321. Conserve este comprobante para sus registros."
+
+        val parsed = BankNoticeExtractor.parse(title, body)
+
+        assertNotNull(parsed)
+        assertEquals(2217310L, parsed?.amountMinor)
+        assertEquals("DOP", parsed?.currency)
+        assertEquals("4321", parsed?.last4Digits)
+        assertEquals("income", parsed?.direction)
+        assertEquals("DEPOSIT", parsed?.eventType)
+        assertEquals("cat_salario", parsed?.suggestedCategoryId)
+        assertEquals("Nómina Banreservas", parsed?.merchant)
+    }
+
+    @Test
+    fun `does not treat este comprobante as merchant`() {
+        val title = "Aviso Banreservas"
+        val body = "Crédito a cuenta por RD$ 15,000.00 en este comprobante favor revisar"
+
+        val parsed = BankNoticeExtractor.parse(title, body)
+
+        assertNotNull(parsed)
+        assertEquals(1500000L, parsed?.amountMinor)
+        assertEquals("income", parsed?.direction)
+        // No debe ser "este comprobante"
+        org.junit.Assert.assertNotEquals("este comprobante", parsed?.merchant)
+        org.junit.Assert.assertNotEquals("este comprobant", parsed?.merchant)
+    }
+
+    @Test
+    fun `parse PayPal EUR purchase notice`() {
+        val title = "Su compra en CONTABO GmbH"
+        val body = "Se completó su pago de €16.70. Toque para obtener más información."
+
+        val parsed = BankNoticeExtractor.parse(title, body)
+
+        assertNotNull(parsed)
+        assertEquals("CONTABO GmbH", parsed?.merchant)
+        assertEquals(1670L, parsed?.amountMinor)
+        assertEquals("EUR", parsed?.currency)
+        assertEquals("expense", parsed?.direction)
+    }
+
+    @Test
+    fun `parse EUR prefix without symbol`() {
+        val title = "Pago PayPal"
+        val body = "Compra por EUR 25.50 en HETZNER ONLINE"
+
+        val parsed = BankNoticeExtractor.parse(title, body)
+
+        assertNotNull(parsed)
+        assertEquals("HETZNER ONLINE", parsed?.merchant)
+        assertEquals(2550L, parsed?.amountMinor)
+        assertEquals("EUR", parsed?.currency)
+    }
 }

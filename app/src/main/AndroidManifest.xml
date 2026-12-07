@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Visibilidad mínima: solo las apps bancarias que Wallet puede sugerir. -->
+    <!-- Visibilidad mínima: solo las apps financieras y de correo que Wallet puede sugerir. -->
     <queries>
         <package android:name="com.banreservas.tubancoappmobile" />
         <package android:name="com.qik.android.app" />
@@ -16,6 +16,17 @@
         <package android:name="com.sii.bdi" />
         <package android:name="com.popular.joven" />
         <package android:name="com.popular.pinkapp" />
+        <package android:name="com.google.android.gm" />
+        <package android:name="com.microsoft.office.outlook" />
+        <package android:name="com.google.android.apps.walletnfcrel" />
+        <package android:name="com.samsung.android.spay" />
+        <package android:name="com.samsung.android.spayfw" />
+        <package android:name="com.paypal.android.p2pmobile" />
+        <package android:name="com.google.android.gms" />
+        <package android:name="com.yahoo.mobile.client.android.mail" />
+        <package android:name="com.samsung.android.email.provider" />
+        <package android:name="me.proton.android.mail" />
+        <package android:name="com.fsck.k9" />
     </queries>
 
     <application
