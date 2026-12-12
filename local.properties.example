@@ -2,3 +2,12 @@
 ## The API URLs are safe to commit because they contain no credentials.
 wallet.apiBaseUrl=https://apiwallet.bsolutions.dev/api/v1/
 wallet.releaseApiBaseUrl=https://apiwallet.bsolutions.dev/api/v1/
+
+## Release keystore (Nota: nunca se versiona; guarda una copia de seguridad fuera del repo).
+## Sin estas cuatro claves, assembleRelease produce un APK SIN FIRMAR a propósito
+## (ya no se hereda la clave debug). Genera el keystore con keytool y guárdalo
+## junto a los demás keystores de la máquina (p. ej. C:\Users\<user>\.android\).
+#wallet.releaseStoreFile=C:/Users/<user>/.android/walletfinanzas-release.jks
+#wallet.releaseStorePassword=<password del store>
+#wallet.releaseKeyAlias=walletfinanzas
+#wallet.releaseKeyPassword=<password de la clave>

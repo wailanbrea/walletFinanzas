@@ -15,6 +15,18 @@ val localProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// Keystore de release desde local.properties — nunca van al repo.
+// Antes el buildType release firmaba con la clave debug: un APK distribuible
+// llevaba android:debuggable implícito de una firma de prueba y CN=Android Debug.
+val releaseStoreFile = localProps.getProperty("wallet.releaseStoreFile")?.trim()
+val releaseStorePassword = localProps.getProperty("wallet.releaseStorePassword")
+val releaseKeyAlias = localProps.getProperty("wallet.releaseKeyAlias")?.trim()
+val releaseKeyPassword = localProps.getProperty("wallet.releaseKeyPassword")
+val hasReleaseKeystore = !releaseStoreFile.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
 android {
     namespace = "com.bsolutions.wallet"
     compileSdk = 37
@@ -37,6 +49,19 @@ android {
         buildConfigField("String", "SALTEDGE_SECRET", "\"\"")
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                // hasReleaseKeystore ya garantizó que no son nulas; el compilador no
+                // puede smart-castear a través de la variable Boolean.
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             val apiUrl = localProps.getProperty(
@@ -57,7 +82,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            // Sin keystore de release el APK queda SIN FIRMAR a propósito: antes se
+            // heredaba la clave debug y un APK distribuible salía con CN=Android Debug
+            // (y la auditoría lo tomó por release final). Un APK sin firmar no se
+            // instala: falla ruidosamente en vez de fingir que es distribuible.
+            signingConfig = if (hasReleaseKeystore) signingConfigs.getByName("release") else null
         }
     }
     compileOptions {
