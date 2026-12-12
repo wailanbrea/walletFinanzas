@@ -11,3 +11,5 @@ wallet.releaseApiBaseUrl=https://apiwallet.bsolutions.dev/api/v1/
 #wallet.releaseStorePassword=<password del store>
 #wallet.releaseKeyAlias=walletfinanzas
 #wallet.releaseKeyPassword=<password de la clave>
+## Ojo: Gradle lee local.properties como ISO-8859-1; usa passwords ASCII (sin tildes/ñ)
+## para que no se corrompan y el firmado falle con "password incorrect" difícil de depurar.

@@ -176,12 +176,14 @@ fun AiChatScreen(
                         // Mic button
                         IconButton(
                             onClick = {
-                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-DO")
-                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Habla tu consulta o gasto...")
+                                if (viewModel.requireSessionForVoice()) {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-DO")
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Habla tu consulta o gasto...")
+                                    }
+                                    speechLauncher.launch(intent)
                                 }
-                                speechLauncher.launch(intent)
                             },
                             modifier = Modifier
                                 .size(44.dp)

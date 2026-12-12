@@ -82,7 +82,9 @@ internal fun DashboardCardSelectorDialog(
     uiState: DashboardUiState,
     onDismiss: () -> Unit,
     onSetCardEnabled: (DashboardCardType, Boolean) -> Unit,
-    onNavigateToTransactions: () -> Unit
+    onNavigateToTransactions: () -> Unit,
+    onAddTransaction: () -> Unit = {},
+    onCreateAccount: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val cards = when (selectedTab) {
@@ -142,7 +144,9 @@ internal fun DashboardCardSelectorDialog(
                                 uiState = uiState,
                                 isSelected = card in uiState.selectedCards,
                                 onSetEnabled = { enabled -> onSetCardEnabled(card, enabled) },
-                                onNavigateToTransactions = onNavigateToTransactions
+                                onNavigateToTransactions = onNavigateToTransactions,
+                                onAddTransaction = onAddTransaction,
+                                onCreateAccount = onCreateAccount
                             )
                         }
                         item { Spacer(Modifier.height(24.dp)) }
@@ -159,10 +163,12 @@ private fun DashboardCardSelectorItem(
     uiState: DashboardUiState,
     isSelected: Boolean,
     onSetEnabled: (Boolean) -> Unit,
-    onNavigateToTransactions: () -> Unit
+    onNavigateToTransactions: () -> Unit,
+    onAddTransaction: () -> Unit = {},
+    onCreateAccount: () -> Unit = {}
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        DashboardCardContent(card, uiState, onNavigateToTransactions)
+        DashboardCardContent(card, uiState, onNavigateToTransactions, onAddTransaction, onCreateAccount)
         Button(
             onClick = { onSetEnabled(!isSelected) },
             modifier = Modifier.fillMaxWidth(),
@@ -183,7 +189,9 @@ private fun DashboardCardSelectorItem(
 internal fun DashboardCardContent(
     card: DashboardCardType,
     uiState: DashboardUiState,
-    onNavigateToTransactions: () -> Unit
+    onNavigateToTransactions: () -> Unit,
+    onAddTransaction: () -> Unit = {},
+    onCreateAccount: () -> Unit = {}
 ) {
     when (card) {
         DashboardCardType.TOTAL_BALANCE -> TotalBalanceCard(
@@ -195,8 +203,12 @@ internal fun DashboardCardContent(
         )
         DashboardCardType.CASH_FLOW -> CashFlowCard(uiState)
         DashboardCardType.EXPENSE_STRUCTURE -> ExpenseStructureCard(uiState)
-        DashboardCardType.RECENT_TRANSACTIONS -> RecentTransactionsCard(uiState, onNavigateToTransactions)
-        DashboardCardType.ACCOUNT_BALANCES -> AccountBalancesCard(uiState)
+        DashboardCardType.RECENT_TRANSACTIONS -> RecentTransactionsCard(
+            uiState,
+            onNavigateToTransactions,
+            onAddTransaction
+        )
+        DashboardCardType.ACCOUNT_BALANCES -> AccountBalancesCard(uiState, onCreateAccount)
     }
 }
 

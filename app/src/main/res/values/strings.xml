@@ -160,13 +160,13 @@
     <string name="dashboard_cta_create_account">Crear mi primera cuenta</string>
     <string name="dashboard_cta_add_transaction">Agregar movimiento</string>
     <string name="quick_no_accounts_title">Primero necesitas una cuenta</string>
-    <string name="quick_no_accounts_body">Para registrar gastos, ingresos o transferencias necesitas al menos una cuenta. Créalа y podrás registrar tus movimientos.</string>
+    <string name="quick_no_accounts_body">Para registrar gastos, ingresos o transferencias necesitas al menos una cuenta. Créala y podrás registrar tus movimientos.</string>
 
     <!-- Pestañas del dashboard -->
     <!-- La pestaña muestra el resumen del dashboard (balances, flujo, gastos, movimientos),
          no la gestión de cuentas: el drawer ya tiene "Cuentas" para esa pantalla y el
          nombre repetido hacia dos sitios distintos con el mismo rótulo. -->
-    <string name="dashboard_tab_accounts">Resumen</string>
+    <string name="dashboard_tab_summary">Resumen</string>
     <string name="dashboard_tab_budgets_goals">Presupuesto y Objetivos</string>
     <string name="dashboard_active_budgets">Presupuestos Activos</string>
     <string name="dashboard_no_active_budgets">No tienes presupuestos activos</string>

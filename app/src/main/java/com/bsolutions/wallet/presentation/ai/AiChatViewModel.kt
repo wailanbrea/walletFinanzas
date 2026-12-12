@@ -73,6 +73,20 @@ class AiChatViewModel @Inject constructor(
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    /**
+     * Guarda previa del micrófono: sin sesión no se abre el reconocedor de voz,
+     * se responde dentro del chat igual que lo haría sendMessage. Evita que el
+     * usuario hable su consulta para descubrir recién después que falta login.
+     */
+    fun requireSessionForVoice(): Boolean {
+        if (aiRepository.hasSession()) return true
+        _messages.value = _messages.value + ChatMessage(
+            isUser = false,
+            content = "⚠️ ${WalletErrorMessages.noSessionMessage()}"
+        )
+        return false
+    }
+
     fun sendMessage(userText: String) {
         val trimmed = userText.trim()
         if (trimmed.isEmpty() || _isLoading.value) return

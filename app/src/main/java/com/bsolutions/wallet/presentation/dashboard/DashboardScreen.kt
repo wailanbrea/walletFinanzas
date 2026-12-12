@@ -200,6 +200,14 @@ fun DashboardScreen(
             onNavigateToTransactions = {
                 showCardSelector = false
                 onNavigateToTransactions()
+            },
+            onAddTransaction = {
+                showCardSelector = false
+                showQuickActionSheet = true
+            },
+            onCreateAccount = {
+                showCardSelector = false
+                onNavigateToAccounts()
             }
         )
     }
@@ -342,7 +350,7 @@ fun DashboardScreen(
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        text = { Text(stringResource(R.string.dashboard_tab_accounts), fontWeight = FontWeight.Bold) }
+                        text = { Text(stringResource(R.string.dashboard_tab_summary), fontWeight = FontWeight.Bold) }
                     )
                     Tab(
                         selected = selectedTab == 1,
@@ -1188,7 +1196,7 @@ fun QuickActionBottomSheet(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text(stringResource(R.string.accounts_add))
+                        Text(stringResource(R.string.dashboard_cta_create_account))
                     }
                 } else {
                     QuickActionItem(
