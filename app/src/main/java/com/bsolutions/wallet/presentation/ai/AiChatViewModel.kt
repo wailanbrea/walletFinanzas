@@ -2,6 +2,7 @@ package com.bsolutions.wallet.presentation.ai
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.bsolutions.wallet.core.common.WalletErrorMessages
 import com.bsolutions.wallet.core.network.AiChatMessageDto
 import com.bsolutions.wallet.core.network.ReceiptDraftDto
 import com.bsolutions.wallet.data.repository.AiFinancialRepository
@@ -76,6 +77,14 @@ class AiChatViewModel @Inject constructor(
         val trimmed = userText.trim()
         if (trimmed.isEmpty() || _isLoading.value) return
 
+        if (!aiRepository.hasSession()) {
+            _messages.value = _messages.value + ChatMessage(
+                isUser = false,
+                content = "⚠️ ${WalletErrorMessages.noSessionMessage()}"
+            )
+            return
+        }
+
         val userMessage = ChatMessage(isUser = true, content = trimmed)
         _messages.value = _messages.value + userMessage
         _isLoading.value = true
@@ -103,13 +112,13 @@ class AiChatViewModel @Inject constructor(
                 }.onFailure { err ->
                     _messages.value = _messages.value + ChatMessage(
                         isUser = false,
-                        content = "⚠️ Disculpa, hubo un inconveniente al consultar a la IA: ${err.message ?: "Verifica tu conexión."}"
+                        content = "⚠️ Disculpa, hubo un inconveniente al consultar a la IA: ${WalletErrorMessages.aiService(err, hadSession = true)}"
                     )
                 }
             } catch (e: Exception) {
                 _messages.value = _messages.value + ChatMessage(
                     isUser = false,
-                    content = "⚠️ Error inesperado: ${e.message}"
+                    content = "⚠️ ${WalletErrorMessages.aiService(e, hadSession = true)}"
                 )
             } finally {
                 _isLoading.value = false
@@ -173,7 +182,8 @@ class AiChatViewModel @Inject constructor(
 
                 _statusMessage.value = "✓ Transacción guardada en ${targetAccount.name}"
             } catch (e: Exception) {
-                _statusMessage.value = "Error al guardar: ${e.message}"
+                // Guardado local (Room): no se filtra el mensaje técnico crudo al usuario.
+                _statusMessage.value = WalletErrorMessages.localSave()
             }
         }
     }

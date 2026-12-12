@@ -2,6 +2,7 @@ package com.bsolutions.wallet.presentation.ai
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.bsolutions.wallet.core.common.WalletErrorMessages
 import com.bsolutions.wallet.core.network.ReceiptDraftDto
 import com.bsolutions.wallet.data.repository.AiFinancialRepository
 import com.bsolutions.wallet.domain.repository.AccountRepository
@@ -69,8 +70,28 @@ class AiAssistantViewModel @Inject constructor(
         state.copy(accounts = accs, categories = cats)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AiAssistantUiState())
 
+    /**
+     * Guarda para que la pantalla la llame ANTES de abrir el picker de fotos o el
+     * micrófono: si el dispositivo está en Modo Local, la llamada a la IA fallaría
+     * con 401 y el usuario habría perdido el tiempo eligiendo foto o hablando.
+     * Devuelve true si hay sesión y puede continuar.
+     */
+    fun requireSessionForAi(): Boolean {
+        if (aiRepository.hasSession()) return true
+        _uiState.value = _uiState.value.copy(error = WalletErrorMessages.noSessionMessage())
+        return false
+    }
+
     fun scanReceipt(imageBytes: ByteArray) {
         viewModelScope.launch {
+            if (!aiRepository.hasSession()) {
+                _uiState.value = _uiState.value.copy(
+                    isProcessing = false,
+                    processingMessage = null,
+                    error = WalletErrorMessages.noSessionMessage()
+                )
+                return@launch
+            }
             _uiState.value = _uiState.value.copy(
                 isProcessing = true,
                 processingMessage = "Analizando recibo con IA...",
@@ -91,7 +112,7 @@ class AiAssistantViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     isProcessing = false,
                     processingMessage = null,
-                    error = "No se pudo leer el recibo: ${ex.message ?: "Intente nuevamente con una foto más clara."}"
+                    error = "No se pudo leer el recibo: ${WalletErrorMessages.aiService(ex, hadSession = true)}"
                 )
             }
         }
@@ -100,6 +121,14 @@ class AiAssistantViewModel @Inject constructor(
     fun processSpokenText(text: String) {
         if (text.isBlank()) return
         viewModelScope.launch {
+            if (!aiRepository.hasSession()) {
+                _uiState.value = _uiState.value.copy(
+                    isProcessing = false,
+                    processingMessage = null,
+                    error = WalletErrorMessages.noSessionMessage()
+                )
+                return@launch
+            }
             _uiState.value = _uiState.value.copy(
                 isProcessing = true,
                 processingMessage = "Interpretando comando de voz...",
@@ -120,7 +149,7 @@ class AiAssistantViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     isProcessing = false,
                     processingMessage = null,
-                    error = "No se pudo interpretar el dictado: ${ex.message ?: "Intente de nuevo."}"
+                    error = "No se pudo interpretar el dictado: ${WalletErrorMessages.aiService(ex, hadSession = true)}"
                 )
             }
         }
@@ -160,8 +189,9 @@ class AiAssistantViewModel @Inject constructor(
                 transactionRepository.addTransactionWithBalance(transaction)
                 _uiState.value = _uiState.value.copy(draft = null, error = null)
             } catch (e: Exception) {
+                // Guardado local (Room): no se filtra el mensaje técnico crudo al usuario.
                 _uiState.value = _uiState.value.copy(
-                    error = "Error al guardar transacción: ${e.message}"
+                    error = WalletErrorMessages.localSave()
                 )
             }
         }

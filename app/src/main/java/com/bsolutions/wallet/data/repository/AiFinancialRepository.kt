@@ -14,6 +14,14 @@ class AiFinancialRepository @Inject constructor(
     private val api: WalletApi,
     private val session: WalletSessionStore
 ) {
+    /**
+     * Los endpoints de IA del backend (receipt-scan, parse-text, chat) exigen
+     * Sanctum (`wallet-abilities`). Sin token local la llamada siempre moriría
+     * en un 401, así que la UI usa esto para mostrar el mensaje de "necesitas
+     * iniciar sesión" sin gastar la petición.
+     */
+    fun hasSession(): Boolean = !session.token.isNullOrBlank()
+
     suspend fun scanReceipt(imageBytes: ByteArray, mimeType: String = "image/jpeg"): Result<ReceiptDraftDto> {
         return try {
             val requestFile = imageBytes.toRequestBody(mimeType.toMediaTypeOrNull())

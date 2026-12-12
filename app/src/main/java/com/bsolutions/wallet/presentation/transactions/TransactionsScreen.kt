@@ -159,6 +159,7 @@ fun TransactionsScreen(
                     // Botón Dictar Voz
                     SmallFloatingActionButton(
                         onClick = {
+                            if (!aiViewModel.requireSessionForAi()) return@SmallFloatingActionButton
                             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-DO")
@@ -180,7 +181,9 @@ fun TransactionsScreen(
                     // Botón Escanear Recibo
                     SmallFloatingActionButton(
                         onClick = {
-                            photoPickerLauncher.launch("image/*")
+                            if (aiViewModel.requireSessionForAi()) {
+                                photoPickerLauncher.launch("image/*")
+                            }
                         },
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
