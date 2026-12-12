@@ -94,6 +94,8 @@ data class DrawerItem(
     val showDividerBefore: Boolean = false
 )
 
+// El menú era una lista plana de 13 destinos. Los separadores agrupan sin cambiar el
+// orden ni las rutas: día a día, planificación, automatización y ajustes.
 val drawerItems = listOf(
     DrawerItem("dashboard", R.string.drawer_home, Icons.Outlined.Home, IconRed),
     DrawerItem("transactions", R.string.drawer_records, Icons.Outlined.FormatListBulleted, IconOrange),
@@ -103,13 +105,13 @@ val drawerItems = listOf(
         Icons.Outlined.NotificationsActive,
         IconGreen
     ),
-    DrawerItem("accounts", R.string.nav_accounts, Icons.Outlined.AccountBalance, IconBlue),
+    DrawerItem("accounts", R.string.nav_accounts, Icons.Outlined.AccountBalance, IconBlue, showDividerBefore = true),
     DrawerItem("budgets", R.string.drawer_budgets, Icons.Outlined.TableRows, IconRed),
     DrawerItem("reports", R.string.drawer_monthly_comparison, Icons.Outlined.SsidChart, IconTeal),
     DrawerItem("planned_payments", R.string.drawer_planned_payments, Icons.Outlined.Update, IconOrange),
     DrawerItem("debts", R.string.drawer_debts, Icons.Outlined.MonetizationOn, IconRed),
     DrawerItem("goals", R.string.drawer_goals, Icons.Outlined.TrackChanges, IconTeal),
-    DrawerItem("email_connections", R.string.drawer_email_sync, Icons.Outlined.Email, IconBlue),
+    DrawerItem("email_connections", R.string.drawer_email_sync, Icons.Outlined.Email, IconBlue, showDividerBefore = true),
     DrawerItem("ai_chat", R.string.nav_ai_chat, Icons.Outlined.AutoAwesome, IconTeal),
     // La importacion de CSV queda fuera del menu: no esta en uso y su via de guardado
     // es la unica que no encola para el servidor, asi que lo importado en un telefono no

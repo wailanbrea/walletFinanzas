@@ -163,7 +163,10 @@
     <string name="quick_no_accounts_body">Para registrar gastos, ingresos o transferencias necesitas al menos una cuenta. Créalа y podrás registrar tus movimientos.</string>
 
     <!-- Pestañas del dashboard -->
-    <string name="dashboard_tab_accounts">Cuentas</string>
+    <!-- La pestaña muestra el resumen del dashboard (balances, flujo, gastos, movimientos),
+         no la gestión de cuentas: el drawer ya tiene "Cuentas" para esa pantalla y el
+         nombre repetido hacia dos sitios distintos con el mismo rótulo. -->
+    <string name="dashboard_tab_accounts">Resumen</string>
     <string name="dashboard_tab_budgets_goals">Presupuesto y Objetivos</string>
     <string name="dashboard_active_budgets">Presupuestos Activos</string>
     <string name="dashboard_no_active_budgets">No tienes presupuestos activos</string>
