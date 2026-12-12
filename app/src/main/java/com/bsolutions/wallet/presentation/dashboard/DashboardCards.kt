@@ -404,7 +404,8 @@ internal fun ExpenseStructureCard(uiState: DashboardUiState) {
 @Composable
 internal fun RecentTransactionsCard(
     uiState: DashboardUiState,
-    onNavigateToTransactions: () -> Unit
+    onNavigateToTransactions: () -> Unit,
+    onAddTransaction: () -> Unit = {}
 ) {
     DashboardInfoCard(
         title = stringResource(R.string.dashboard_recent_transactions),
@@ -416,10 +417,21 @@ internal fun RecentTransactionsCard(
         }
     ) {
         if (uiState.recentTransactions.isEmpty()) {
-            Text(
-                stringResource(R.string.dashboard_card_no_recent),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            // Empty state accionable: antes solo informaba del filtro activo y el
+            // usuario nuevo se quedaba frente a una tarjeta muerta.
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    stringResource(R.string.dashboard_card_no_recent),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onAddTransaction) {
+                    Text(stringResource(R.string.dashboard_cta_add_transaction))
+                }
+            }
         } else {
             uiState.recentTransactions.take(5).forEachIndexed { index, transaction ->
                 if (index > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
@@ -462,16 +474,33 @@ private fun TransactionPreview(transaction: Transaction, uiState: DashboardUiSta
 }
 
 @Composable
-internal fun AccountBalancesCard(uiState: DashboardUiState) {
+internal fun AccountBalancesCard(
+    uiState: DashboardUiState,
+    onCreateAccount: () -> Unit = {}
+) {
     DashboardInfoCard(
         title = stringResource(R.string.dashboard_card_account_balances),
         subtitle = stringResource(R.string.dashboard_card_accounts_question)
     ) {
         if (uiState.accounts.isEmpty()) {
-            Text(
-                stringResource(R.string.dashboard_card_no_accounts),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            // Sin cuentas no hay nada que mostrar y el alta manual vive en otra
+            // pantalla: el CTA lleva directo a crearla en vez de dejar la tarjeta muerta.
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    stringResource(R.string.dashboard_card_no_accounts),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = onCreateAccount,
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(stringResource(R.string.dashboard_cta_create_account))
+                }
+            }
         } else {
             // Dos escalas y no una. Antes las barras se median todas contra el saldo mas
             // grande, y como las tarjetas guardan la deuda en negativo salian siempre

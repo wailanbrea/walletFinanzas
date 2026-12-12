@@ -117,6 +117,7 @@ fun DashboardScreen(
     onNavigateToNotifications: () -> Unit,
     onNavigateToTransactions: () -> Unit,
     onNavigateToAiChat: () -> Unit = {},
+    onNavigateToAccounts: () -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
     budgetsViewModel: BudgetsViewModel = hiltViewModel(),
     goalsViewModel: GoalsViewModel = hiltViewModel(),
@@ -208,6 +209,10 @@ fun DashboardScreen(
             accounts = uiState.accounts,
             categories = uiState.categories,
             onDismiss = { showQuickActionSheet = false },
+            onCreateAccount = {
+                showQuickActionSheet = false
+                onNavigateToAccounts()
+            },
             onSaveRule = viewModel::saveCategoryRule,
             onSaveExpense = { accId, amount, catId, note ->
                 viewModel.addTransaction(accId, amount, "EXPENSE", catId, note)
@@ -430,11 +435,18 @@ fun DashboardScreen(
                 }
 
                 if (DashboardCardType.RECENT_TRANSACTIONS in uiState.selectedCards) item {
-                    RecentTransactionsCard(uiState, onNavigateToTransactions)
+                    RecentTransactionsCard(
+                        uiState,
+                        onNavigateToTransactions,
+                        onAddTransaction = { showQuickActionSheet = true }
+                    )
                 }
 
                 if (DashboardCardType.ACCOUNT_BALANCES in uiState.selectedCards) item {
-                    AccountBalancesCard(uiState)
+                    AccountBalancesCard(
+                        uiState,
+                        onCreateAccount = onNavigateToAccounts
+                    )
                 }
 
                 item {
@@ -1135,6 +1147,7 @@ fun QuickActionBottomSheet(
     accounts: List<Account>,
     categories: Map<String, Category>,
     onDismiss: () -> Unit,
+    onCreateAccount: () -> Unit = {},
     onSaveRule: (keyword: String, categoryId: String) -> Unit = { _, _ -> },
     onSaveExpense: (accountId: String, amount: Long, categoryId: String, note: String) -> Unit,
     onSaveIncome: (accountId: String, amount: Long, categoryId: String, note: String) -> Unit,
@@ -1156,31 +1169,54 @@ fun QuickActionBottomSheet(
                     modifier = Modifier.padding(vertical = 16.dp)
                 )
 
-                QuickActionItem(
-                    icon = Icons.Default.ArrowUpward,
-                    label = stringResource(R.string.quick_expense),
-                    description = stringResource(R.string.quick_expense_desc),
-                    color = MaterialTheme.colorScheme.error,
-                    onClick = { selectedAction = "EXPENSE" }
-                )
-                Spacer(modifier = Modifier.height(12.dp))
+                if (accounts.isEmpty()) {
+                    // Callejón sin salida de primer arranque: sin cuentas, los tres
+                    // formularios fallan al guardar. Se ofrece crear una directamente.
+                    Text(
+                        text = stringResource(R.string.quick_no_accounts_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.quick_no_accounts_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = onCreateAccount,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(stringResource(R.string.accounts_add))
+                    }
+                } else {
+                    QuickActionItem(
+                        icon = Icons.Default.ArrowUpward,
+                        label = stringResource(R.string.quick_expense),
+                        description = stringResource(R.string.quick_expense_desc),
+                        color = MaterialTheme.colorScheme.error,
+                        onClick = { selectedAction = "EXPENSE" }
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                QuickActionItem(
-                    icon = Icons.Default.ArrowDownward,
-                    label = stringResource(R.string.quick_income),
-                    description = stringResource(R.string.quick_income_desc),
-                    color = MaterialTheme.colorScheme.secondary,
-                    onClick = { selectedAction = "INCOME" }
-                )
-                Spacer(modifier = Modifier.height(12.dp))
+                    QuickActionItem(
+                        icon = Icons.Default.ArrowDownward,
+                        label = stringResource(R.string.quick_income),
+                        description = stringResource(R.string.quick_income_desc),
+                        color = MaterialTheme.colorScheme.secondary,
+                        onClick = { selectedAction = "INCOME" }
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                QuickActionItem(
-                    icon = Icons.Default.SwapHoriz,
-                    label = stringResource(R.string.quick_transfer),
-                    description = stringResource(R.string.quick_transfer_desc),
-                    color = MaterialTheme.colorScheme.primary,
-                    onClick = { selectedAction = "TRANSFER" }
-                )
+                    QuickActionItem(
+                        icon = Icons.Default.SwapHoriz,
+                        label = stringResource(R.string.quick_transfer),
+                        description = stringResource(R.string.quick_transfer_desc),
+                        color = MaterialTheme.colorScheme.primary,
+                        onClick = { selectedAction = "TRANSFER" }
+                    )
+                }
             }
         }
     } else if (selectedAction == "TRANSFER") {

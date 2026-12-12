@@ -309,7 +309,8 @@ class MainActivity : FragmentActivity() {
                                     onOpenDrawer = { scope.launch { drawerState.open() } },
                                     onNavigateToNotifications = { navController.navigate("notifications") },
                                     onNavigateToTransactions = { navController.navigate("transactions") },
-                                    onNavigateToAiChat = { navController.navigate("ai_chat") }
+                                    onNavigateToAiChat = { navController.navigate("ai_chat") },
+                                    onNavigateToAccounts = { navController.navigate("accounts") { launchSingleTop = true } }
                                 )
                             }
 
