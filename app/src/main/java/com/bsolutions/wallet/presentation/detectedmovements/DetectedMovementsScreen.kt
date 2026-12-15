@@ -766,8 +766,12 @@ internal fun BookingDialog(
                     }
                 }
                 if (usesLiveRate && selectedAccount != null && !root.currency.isNullOrBlank()) {
+                    val sourceTag = buildString {
+                        currentExchangeRates?.source?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                        currentExchangeRates?.date?.takeIf { it.isNotBlank() }?.let { append(" ($it)") }
+                    }
                     Text(
-                        "Tasa actual: 1 ${root.currency.uppercase(Locale.ROOT)} = ${formatRate(activeConversionRateMicros)} ${selectedAccount.currency.uppercase(Locale.ROOT)}",
+                        "Tasa actual: 1 ${root.currency.uppercase(Locale.ROOT)} = ${formatRate(activeConversionRateMicros)} ${selectedAccount.currency.uppercase(Locale.ROOT)}$sourceTag",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )

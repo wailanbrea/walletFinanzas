@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\BankConnectionController;
 use App\Http\Controllers\Api\V1\EmailCandidateController;
 use App\Http\Controllers\Api\V1\EmailConnectionController;
 use App\Http\Controllers\Api\V1\EmailOAuthCallbackController;
+use App\Http\Controllers\Api\V1\ExchangeRateController;
 use App\Http\Controllers\Api\V1\TransactionController;
 use App\Http\Controllers\Api\V1\WalletSyncResourceController;
 use Illuminate\Support\Facades\Route;
@@ -16,6 +17,9 @@ Route::prefix('v1')->group(function (): void {
         'service' => 'wallet-finanzas-api',
         'version' => 'v1',
     ]));
+
+    Route::get('/exchange-rates', ExchangeRateController::class)
+        ->middleware('throttle:60,1');
 
     Route::prefix('auth')->middleware('throttle:10,1')->group(function (): void {
         Route::post('/register', [AuthController::class, 'register']);

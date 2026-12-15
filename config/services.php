@@ -61,4 +61,10 @@ return [
         'user_id' => (int) env('PAYPAL_USER_ID', 1),
     ],
 
+    'divisa' => [
+        'api_key' => env('DIVISA_API_KEY'),
+        'base_url' => env('DIVISA_API_BASE_URL', 'https://api.divisa.do'),
+        'cache_ttl_seconds' => (int) env('DIVISA_CACHE_TTL_SECONDS', 3600),
+    ],
+
 ];

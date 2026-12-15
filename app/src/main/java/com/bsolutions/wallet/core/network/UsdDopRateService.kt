@@ -16,7 +16,9 @@ data class ExchangeRates(
     val usdToDopMicros: Long,
     val eurToUsdMicros: Long? = null,
     val eurToDopMicros: Long? = null,
-    val date: String? = null
+    val date: String? = null,
+    val source: String? = null,
+    val attributionUrl: String? = null
 ) {
     fun rateMicros(fromCurrency: String?, toCurrency: String?): Long? {
         val from = fromCurrency?.trim()?.uppercase(Locale.ROOT) ?: return null
@@ -75,8 +77,11 @@ class UsdDopRateService @Inject constructor(
             return cached
         }
         val fetched = runCatching {
+            val dto = api?.currentUsdDopRate(BACKEND_RATES_URL) ?: return@runCatching null
+            fromUsdMap(dto.usd, dto.date, dto.source ?: "Divisa.do", dto.attributionUrl ?: "https://divisa.do")
+        }.getOrNull() ?: runCatching {
             val dto = api?.currentUsdDopRate(LATEST_URL) ?: return@runCatching null
-            fromUsdMap(dto.usd, dto.date)
+            fromUsdMap(dto.usd, dto.date, dto.source, dto.attributionUrl)
         }.getOrNull()
 
         if (fetched != null) {
@@ -90,6 +95,8 @@ class UsdDopRateService @Inject constructor(
     suspend fun currentRateMicros(): Long? = currentRates()?.usdToDopMicros
 
     companion object {
+        /** Endpoint principal del backend WalletFinanzas (respaldado por Divisa.do con caché). */
+        const val BACKEND_RATES_URL = "exchange-rates"
         const val LATEST_URL =
             "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json"
         private const val RATE_SCALE = 6
@@ -97,7 +104,9 @@ class UsdDopRateService @Inject constructor(
 
         internal fun fromUsdMap(
             usd: Map<String, BigDecimal>?,
-            date: String? = null
+            date: String? = null,
+            source: String? = null,
+            attributionUrl: String? = null
         ): ExchangeRates? {
             val dopPerUsd = usd?.get("dop")?.takeIf { it > BigDecimal.ZERO } ?: return null
             val usdToDopMicros = dopPerUsd
@@ -128,7 +137,9 @@ class UsdDopRateService @Inject constructor(
                 usdToDopMicros = usdToDopMicros,
                 eurToUsdMicros = eurToUsdMicros,
                 eurToDopMicros = eurToDopMicros,
-                date = date
+                date = date,
+                source = source,
+                attributionUrl = attributionUrl
             )
         }
 
@@ -152,5 +163,7 @@ class UsdDopRateService @Inject constructor(
 
 data class CurrentUsdDopRateDto(
     val date: String? = null,
+    val source: String? = null,
+    @SerializedName("attribution_url") val attributionUrl: String? = null,
     @SerializedName("usd") val usd: Map<String, BigDecimal>? = null
 )
