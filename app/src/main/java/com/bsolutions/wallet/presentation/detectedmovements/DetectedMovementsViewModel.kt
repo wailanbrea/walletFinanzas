@@ -452,7 +452,9 @@ internal fun DetectedMovementGroup.withCategorySuggestion(
     categories: List<Category>,
     customRules: List<CustomCategoryRule>
 ): DetectedMovementGroup {
-    val text = root.merchant ?: root.title
+    val text = listOfNotNull(root.merchant, root.title)
+        .filter { it.isNotBlank() }
+        .joinToString(" ")
     val suggestion = root.suggestedCategoryId ?: ExpenseCategorizer.categoryIdFor(text, categories, customRules)
     return if (suggestion == root.suggestedCategoryId) this
     else copy(root = root.copy(suggestedCategoryId = suggestion))

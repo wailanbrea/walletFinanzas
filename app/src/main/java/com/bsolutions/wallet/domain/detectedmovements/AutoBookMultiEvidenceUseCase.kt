@@ -63,13 +63,13 @@ class AutoBookMultiEvidenceUseCase @Inject constructor(
             val root = group.root
             val amount = root.amountMinor ?: continue
 
-            // Solo se registra cuando se sabe a qué cuenta va. Sin los cuatro dígitos
-            // que cuadren con una cuenta, se queda pendiente: es un toque, no una corrección.
-            val account = accounts.firstOrNull { acc ->
-                root.last4Digits != null && acc.cardLastFour == root.last4Digits
-            } ?: continue
+            // Solo se registra cuando se sabe a qué cuenta va: por últimos 4 dígitos de tarjeta
+            // o, si es un recibo directo de PayPal sin tarjeta bancaria, hacia la cuenta PayPal.
+            val account = resolveTargetAccount(root, accounts) ?: continue
 
-            val targetText = root.merchant ?: root.title
+            val targetText = listOfNotNull(root.merchant, root.title)
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
             val catId = root.suggestedCategoryId
                 ?: ExpenseCategorizer.categoryIdFor(targetText, categories, customRules)
                 ?: "cat_otros"
@@ -78,11 +78,13 @@ class AutoBookMultiEvidenceUseCase @Inject constructor(
                 ?: categories.firstOrNull { it.id == "cat_otros" }
                 ?: categories.firstOrNull() ?: continue
 
+            val convertedAmount = amountForAccount(root, account, usdDopRateMicros, exchangeRates) ?: continue
+
             val request = DetectedMovementBookingRequest(
                 canonicalId = root.canonicalId ?: root.id,
                 accountId = account.id,
                 categoryId = category.id,
-                amountMinor = amount,
+                amountMinor = convertedAmount,
                 direction = root.direction,
                 occurredAt = root.occurredAt
             )
@@ -225,5 +227,23 @@ internal fun String.toTransactionType(): String =
 
 internal fun String.isEmailEvidence(): Boolean =
     this.startsWith("EMAIL_")
+
+internal fun resolveTargetAccount(
+    movement: DetectedMovementEntity,
+    accounts: List<Account>
+): Account? {
+    if (!movement.last4Digits.isNullOrBlank()) {
+        return accounts.firstOrNull { it.cardLastFour == movement.last4Digits }
+    }
+    val combined = listOfNotNull(movement.merchant, movement.senderOrApp, movement.title)
+        .joinToString(" ")
+        .lowercase(Locale.ROOT)
+    if (combined.contains("paypal")) {
+        return accounts.firstOrNull { it.name.equals("PayPal", ignoreCase = true) }
+            ?: accounts.firstOrNull { it.name.contains("paypal", ignoreCase = true) && it.currency.equals("USD", ignoreCase = true) }
+            ?: accounts.firstOrNull { it.name.contains("paypal", ignoreCase = true) }
+    }
+    return null
+}
 
 internal fun Long?.safeAbsoluteValue(): Long? = this?.let { kotlin.math.abs(it) }
