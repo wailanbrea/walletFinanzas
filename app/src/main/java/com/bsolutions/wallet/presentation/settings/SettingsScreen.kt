@@ -289,12 +289,12 @@ fun SettingsScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Límites MVP",
+                        text = "BSolutions Wallet",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                     )
                     Text(
-                        text = "Versión 1.0.0 (Build 42)",
+                        text = "Versión ${com.bsolutions.wallet.BuildConfig.VERSION_NAME} (Build ${com.bsolutions.wallet.BuildConfig.VERSION_CODE})",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                     )

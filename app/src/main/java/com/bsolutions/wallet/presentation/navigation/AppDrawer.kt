@@ -67,6 +67,7 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bsolutions.wallet.BuildConfig
 import com.bsolutions.wallet.R
 
 // Colores calcados del menú de Wallet (BudgetBakers)
@@ -266,14 +267,36 @@ private fun DrawerHeader(
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = if (isLoggedIn) userName.ifBlank { "Wailan Brea" } else stringResource(R.string.auth_guest_title),
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (isLoggedIn) userName.ifBlank { "Wailan Brea" } else stringResource(R.string.auth_guest_title),
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White.copy(alpha = 0.22f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME}",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
             Text(
                 text = if (isLoggedIn) email.ifBlank { walletName } else stringResource(R.string.auth_guest_subtitle),
                 color = Color.White.copy(alpha = 0.9f),
