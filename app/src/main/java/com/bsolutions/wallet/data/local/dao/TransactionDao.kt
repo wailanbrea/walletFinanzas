@@ -15,6 +15,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE ownerId = :ownerId AND isDeleted = 0")
     suspend fun getAllTransactionsOnce(ownerId: String): List<TransactionEntity>
 
+    @Query("SELECT * FROM transactions WHERE ownerId = :ownerId")
+    suspend fun getAllTransactionsIncludingDeletedOnce(ownerId: String): List<TransactionEntity>
+
     @Query(
         "SELECT * FROM transactions WHERE ownerId = :ownerId AND isDeleted = 0 " +
             "AND type = :type AND currency = :currency AND date BETWEEN :fromInclusive AND :toInclusive " +
@@ -90,6 +93,9 @@ interface TransactionDao {
     
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(transaction: TransactionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTransactions(transactions: List<TransactionEntity>)
 
     /** Débito con guardia de fondos suficientes (para transferencias). */
     @Query("UPDATE accounts SET balance = balance - :amount WHERE ownerId = :ownerId AND id = :accountId AND isDeleted = 0 AND balance >= :amount")

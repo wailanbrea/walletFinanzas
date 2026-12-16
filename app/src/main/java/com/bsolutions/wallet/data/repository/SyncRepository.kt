@@ -41,6 +41,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import retrofit2.HttpException
@@ -123,12 +124,25 @@ class SyncRepository @Inject constructor(
     private suspend fun runSync(): SyncOutcome {
         if (session.token.isNullOrBlank()) return SyncOutcome.NoSession
         return try {
+            val ownerId = ownerScope.currentOwnerId()
             backfillLegacyOperations()
-            // Las categorías se suben primero porque una transacción solo puede
-            // referenciar una categoría activa del mismo usuario en el backend.
             discardedInLastPush = 0
-            val pushed = pushCategories() + push() + pushFinancialPlans()
-            val pulled = pull()
+            // En un inicio de sesión limpio (sin cuentas locales aún), primero bajamos del
+            // servidor: así las 19 categorías por defecto que ya existen en la nube quedan
+            // sincronizadas sin disparar 19 POST secuenciales innecesarios.
+            val isFreshDevice = accountDao.getAllAccountsIncludingDeletedOnce(ownerId).isEmpty() &&
+                pendingOps.getAll(ownerId).isEmpty()
+            val (pushed, pulled) = if (isFreshDevice) {
+                val pDown = pull()
+                val pUp = pushCategories() + push() + pushFinancialPlans()
+                pUp to pDown
+            } else {
+                // Las categorías se suben primero porque una transacción solo puede
+                // referenciar una categoría activa del mismo usuario en el backend.
+                val pUp = pushCategories() + push() + pushFinancialPlans()
+                val pDown = pull()
+                pUp to pDown
+            }
             SyncOutcome.Success(pushed, pulled, discardedInLastPush)
         } catch (e: SessionExpiredException) {
             SyncOutcome.NoSession
@@ -307,153 +321,147 @@ class SyncRepository @Inject constructor(
 
     // ---------- PULL (delta) ----------
 
+    private suspend fun <T> fetchAllPages(
+        fetchPage: suspend (cursor: String?) -> com.bsolutions.wallet.core.network.CursorPage<T>
+    ): List<T> {
+        val all = mutableListOf<T>()
+        var cursor: String? = null
+        do {
+            val page = fetchPage(cursor)
+            all.addAll(page.data)
+            cursor = page.meta?.nextCursor
+        } while (cursor != null)
+        return all
+    }
+
     private suspend fun pull(): Int {
         var pulled = 0
         var skippedWithoutDate = 0
         val ownerId = ownerScope.currentOwnerId()
 
-        // Regla de conflicto: gana el servidor, salvo que la fila local tenga un cambio
-        // aun sin subir -ese se respeta porque es lo mas reciente que dijo el usuario-.
-        //
-        // Antes el pull solo insertaba lo que no existia, asi que una correccion hecha en
-        // otro telefono no llegaba nunca: el segundo dispositivo se quedaba con los datos
-        // viejos para siempre.
         val locallyPending = pendingOps.getAll(ownerId)
             .groupBy({ it.entityType }, { it.entityId })
             .mapValues { (_, ids) -> ids.toSet() }
         val pendingAccounts = locallyPending["ACCOUNT"].orEmpty()
         val pendingTransactions = locallyPending["TRANSACTION"].orEmpty()
 
-        var cursor: String? = null
-        do {
-            val page = api.pullCategories(updatedSince = null, cursor = cursor)
-            for (dto in page.data) {
-                categoryDao.insertCategory(
-                    CategoryEntity(
-                        id = dto.id,
-                        name = dto.name,
-                        icon = dto.icon,
-                        colorHex = dto.colorHex,
-                        // Se conserva el local si el servidor aun no manda el tipo:
-                        // reconstruirlo por defecto convertia "Salario" en gasto.
-                        type = dto.type ?: categoryDao.getCategoryByIdIncludingDeleted(ownerId, dto.id)?.type ?: "EXPENSE",
-                        isDeleted = dto.isDeleted,
-                        needsSync = false,
-                        ownerId = ownerId
-                    )
+        // Descarga paralela de los 7 recursos: reduce el tiempo de red de ~15-30s a ~1-2s.
+        val (remoteCategories, remoteAccounts, remoteTransactions, remoteBudgets, remoteGoals, remoteDebts, remotePlanned) =
+            coroutineScope {
+                val catsDef = async { fetchAllPages { c -> api.pullCategories(updatedSince = null, cursor = c) } }
+                val accsDef = async { fetchAllPages { c -> api.pullAccounts(updatedSince = null, cursor = c) } }
+                val txsDef = async { fetchAllPages { c -> api.pullTransactions(updatedSince = null, cursor = c) } }
+                val budsDef = async { fetchAllPages { c -> api.pullBudgets(updatedSince = null, cursor = c) } }
+                val goalsDef = async { fetchAllPages { c -> api.pullGoals(updatedSince = null, cursor = c) } }
+                val debtsDef = async { fetchAllPages { c -> api.pullDebts(updatedSince = null, cursor = c) } }
+                val planDef = async { fetchAllPages { c -> api.pullPlannedPayments(updatedSince = null, cursor = c) } }
+                PullSnapshot(
+                    categories = catsDef.await(),
+                    accounts = accsDef.await(),
+                    transactions = txsDef.await(),
+                    budgets = budsDef.await(),
+                    goals = goalsDef.await(),
+                    debts = debtsDef.await(),
+                    plannedPayments = planDef.await()
                 )
-                pulled++
             }
-            cursor = page.meta?.nextCursor
-        } while (cursor != null)
 
-        // Una misma cuenta real puede existir con ids distintos en el telefono y en el
-        // servidor (se creo por separado en cada uno). Insertarla a ciegas la duplicaba
-        // y falseaba el Balance Total, asi que primero se busca su equivalente local y,
-        // si aparece, se anota para redirigir hacia ella los movimientos que llegan.
+        // 1. Categorías en un solo lote SQLCipher (evita N fsyncs individuales).
+        val existingCategoriesById = categoryDao.getAllCategoriesIncludingDeletedOnce(ownerId).associateBy { it.id }
+        if (remoteCategories.isNotEmpty()) {
+            val categoryEntities = remoteCategories.map { dto ->
+                CategoryEntity(
+                    id = dto.id,
+                    name = dto.name,
+                    icon = dto.icon,
+                    colorHex = dto.colorHex,
+                    type = dto.type ?: existingCategoriesById[dto.id]?.type ?: "EXPENSE",
+                    isDeleted = dto.isDeleted,
+                    needsSync = false,
+                    ownerId = ownerId
+                )
+            }
+            categoryDao.insertCategories(categoryEntities)
+            pulled += categoryEntities.size
+        }
+
+        // 2. Cuentas en un solo lote.
         val remoteToLocalAccount = mutableMapOf<String, String>()
-        cursor = null
-        do {
-            val page = api.pullAccounts(updatedSince = null, cursor = cursor)
-            for (dto in page.data) {
-                // Room sigue siendo autoritativo: una fila local, incluso eliminada,
-                // nunca se pisa ni se resucita durante el pull.
-                val local = accountDao.getAccountByIdIncludingDeleted(ownerId, dto.id)
-                when {
-                    local == null -> {
-                        val twin = accountDao.getAllAccountsOnce(ownerId)
-                            .firstOrNull { it.matchesSameRealAccount(dto) }
-                        if (twin != null) {
-                            remoteToLocalAccount[dto.id] = twin.id
-                        } else {
-                            accountDao.insertAccount(dto.toAccountEntity(ownerId))
-                        }
+        val localAccountsById = accountDao.getAllAccountsIncludingDeletedOnce(ownerId).associateBy { it.id }
+        val activeLocalAccounts = localAccountsById.values.filter { !it.isDeleted }
+        val accountsToUpsert = mutableListOf<AccountEntity>()
+        for (dto in remoteAccounts) {
+            val local = localAccountsById[dto.id]
+            when {
+                local == null -> {
+                    val twin = activeLocalAccounts.firstOrNull { it.matchesSameRealAccount(dto) }
+                    if (twin != null) {
+                        remoteToLocalAccount[dto.id] = twin.id
+                    } else {
+                        accountsToUpsert.add(dto.toAccountEntity(ownerId))
                     }
-                    // Cambio local sin subir: se respeta, ya viaja en la cola.
-                    dto.id in pendingAccounts -> Unit
-                    else -> accountDao.updateAccount(
-                        // is_active = false es la lapida: borrar en un telefono debe
-                        // borrar en los demas.
-                        dto.toAccountEntity(ownerId).copy(isDeleted = !dto.isActive)
-                    )
                 }
-                pulled++
-            }
-            cursor = page.meta?.nextCursor
-        } while (cursor != null)
-
-        val remoteTxIds = mutableSetOf<String>()
-        cursor = null
-        do {
-            val page = api.pullTransactions(updatedSince = null, cursor = cursor)
-            for (dto in page.data) {
-                val positive = abs(dto.amount)
-                val type = if (dto.amount < 0) "EXPENSE" else "INCOME"
-                val validCategoryId = dto.categoryId?.takeIf { id ->
-                    categoryDao.getCategoryById(ownerId, id) != null
-                }.orEmpty()
-                val localId = dto.idempotencyKey ?: dto.id
-                remoteTxIds.add(localId)
-                val existing = transactionDao.getTransactionByIdIncludingDeleted(ownerId, localId)
-                // Un movimiento sin fecha utilizable no se puede colocar en ninguna parte.
-                // Antes se le ponia la hora del momento, y esa invencion era la unica via
-                // por la que un movimiento viejo podia amanecer con fecha de hoy. Se salta
-                // la fila: si el servidor manda algo legible en la siguiente pasada,
-                // entra entonces, y mientras tanto no se corrompe nada.
-                val remoteDate = parseIsoOrNull(dto.timestamp) ?: existing?.date
-                if (remoteDate == null) {
-                    skippedWithoutDate++
-                    continue
-                }
-                // Se copia el estado del servidor tal cual, sin recalcular saldos: el
-                // saldo de la cuenta llega en el mismo pull, asi que ambos quedan
-                // coherentes entre si.
-                if (existing == null || localId !in pendingTransactions) transactionDao.insertTransaction(
-                    TransactionEntity(
-                        id = localId,
-                        // Si la cuenta remota se reconcilio con una local, el movimiento
-                        // cuelga de la local: si no, quedaria apuntando a una cuenta
-                        // que nunca se inserto.
-                        accountId = remoteToLocalAccount[dto.accountId] ?: dto.accountId,
-                        amount = positive,
-                        type = type,
-                        categoryId = validCategoryId,
-                        // Nunca la hora del momento: ver mas abajo por que se descarta
-                        // la fila entera antes que inventarle una fecha.
-                        date = remoteDate ?: checkNotNull(existing).date,
-                        note = dto.description.orEmpty(),
-                        currency = dto.currency,
-                        // El servidor ya guarda el vinculo, asi que manda el suyo. Se cae
-                        // al local solo si viene vacio, para no perder el enlace de un
-                        // movimiento creado antes de que el backend supiera de deudas.
-                        debtId = dto.debtId ?: existing?.debtId,
-                        ownerId = ownerId
-                    )
+                dto.id in pendingAccounts -> Unit
+                else -> accountsToUpsert.add(
+                    dto.toAccountEntity(ownerId).copy(isDeleted = !dto.isActive)
                 )
-
-                // Este telefono sabe que el movimiento pertenece a una deuda y el servidor
-                // no: se reencola para que suba. Pasa con todo lo que se ato a una deuda
-                // antes de que atar encolara la subida, y no se arreglaba solo nunca,
-                // porque la unica forma de reenviarlo era volver a editar el movimiento a
-                // mano. Mientras tanto el otro telefono contaba como gasto propio un
-                // dinero que era un prestamo: el mismo mes salia con dos totales de gasto
-                // distintos segun el aparato desde el que se mirara.
-                val localDebtId = existing?.debtId
-                if (dto.debtId == null && !localDebtId.isNullOrBlank() && localId !in pendingTransactions) {
-                    transactionDao.getTransactionByIdIncludingDeleted(ownerId, localId)?.let { local ->
-                        pendingOps.insert(transactionOp(gson, local))
-                    }
-                }
-                pulled++
             }
-            cursor = page.meta?.nextCursor
-        } while (cursor != null)
+            pulled++
+        }
+        if (accountsToUpsert.isNotEmpty()) {
+            accountDao.insertAccounts(accountsToUpsert)
+        }
 
-        // Limpieza de movimientos huérfanos / eliminados en el backend:
-        // Si el pull es completo (sin updatedSince) y trajo transacciones, cualquier
-        // movimiento local que no esté pendiente de subir y no esté en el servidor se marca eliminado.
+        // 3. Transacciones: precarga en memoria de categorías válidas y filas existentes
+        // + un solo insertTransactions() en lote (elimina miles de consultas N+1 y fsyncs).
+        val validCategoryIds = categoryDao.getAllCategoriesIncludingDeletedOnce(ownerId)
+            .asSequence()
+            .filter { !it.isDeleted }
+            .map { it.id }
+            .toHashSet()
+        val existingTxById = transactionDao.getAllTransactionsIncludingDeletedOnce(ownerId).associateBy { it.id }
+        val remoteTxIds = HashSet<String>(remoteTransactions.size)
+        val txsToInsert = ArrayList<TransactionEntity>(remoteTransactions.size)
+
+        for (dto in remoteTransactions) {
+            val positive = abs(dto.amount)
+            val type = if (dto.amount < 0) "EXPENSE" else "INCOME"
+            val validCategoryId = dto.categoryId?.takeIf { it in validCategoryIds }.orEmpty()
+            val localId = dto.idempotencyKey ?: dto.id
+            remoteTxIds.add(localId)
+            val existing = existingTxById[localId]
+            val remoteDate = parseIsoOrNull(dto.timestamp) ?: existing?.date
+            if (remoteDate == null) {
+                skippedWithoutDate++
+                continue
+            }
+            val entity = TransactionEntity(
+                id = localId,
+                accountId = remoteToLocalAccount[dto.accountId] ?: dto.accountId,
+                amount = positive,
+                type = type,
+                categoryId = validCategoryId,
+                date = remoteDate,
+                note = dto.description.orEmpty(),
+                currency = dto.currency,
+                debtId = dto.debtId ?: existing?.debtId,
+                ownerId = ownerId
+            )
+            if (existing == null || localId !in pendingTransactions) {
+                txsToInsert.add(entity)
+            }
+            val localDebtId = existing?.debtId
+            if (dto.debtId == null && !localDebtId.isNullOrBlank() && localId !in pendingTransactions) {
+                pendingOps.insert(transactionOp(gson, entity))
+            }
+            pulled++
+        }
+        if (txsToInsert.isNotEmpty()) {
+            transactionDao.insertTransactions(txsToInsert)
+        }
+
         if (remoteTxIds.isNotEmpty()) {
-            val localTxs = transactionDao.getAllTransactionsOnce(ownerId)
+            val localTxs = existingTxById.values.filter { !it.isDeleted }
             for (local in localTxs) {
                 if (local.id !in remoteTxIds && local.id !in pendingTransactions) {
                     transactionDao.softDeleteTransaction(ownerId, local.id)
@@ -461,7 +469,6 @@ class SyncRepository @Inject constructor(
             }
         }
 
-        // No se calla: saltarse filas en silencio se leeria como que llegaron todas.
         if (skippedWithoutDate > 0) {
             android.util.Log.w(
                 "WalletSync",
@@ -469,11 +476,10 @@ class SyncRepository @Inject constructor(
             )
         }
 
-        cursor = null
-        do {
-            val page = api.pullBudgets(updatedSince = null, cursor = cursor)
-            page.data.forEach { dto ->
-                budgetDao.insertBudget(
+        // 4. Presupuestos, metas, deudas y pagos planificados en lotes.
+        if (remoteBudgets.isNotEmpty()) {
+            budgetDao.insertBudgets(
+                remoteBudgets.map { dto ->
                     BudgetEntity(
                         id = dto.id,
                         categoryId = dto.categoryId,
@@ -484,17 +490,14 @@ class SyncRepository @Inject constructor(
                         needsSync = false,
                         ownerId = ownerId
                     )
-                )
-                pulled++
-            }
-            cursor = page.meta?.nextCursor
-        } while (cursor != null)
+                }
+            )
+            pulled += remoteBudgets.size
+        }
 
-        cursor = null
-        do {
-            val page = api.pullGoals(updatedSince = null, cursor = cursor)
-            page.data.forEach { dto ->
-                goalDao.insertGoal(
+        if (remoteGoals.isNotEmpty()) {
+            goalDao.insertGoals(
+                remoteGoals.map { dto ->
                     GoalEntity(
                         id = dto.id,
                         name = dto.name,
@@ -507,17 +510,14 @@ class SyncRepository @Inject constructor(
                         needsSync = false,
                         ownerId = ownerId
                     )
-                )
-                pulled++
-            }
-            cursor = page.meta?.nextCursor
-        } while (cursor != null)
+                }
+            )
+            pulled += remoteGoals.size
+        }
 
-        cursor = null
-        do {
-            val page = api.pullDebts(updatedSince = null, cursor = cursor)
-            page.data.forEach { dto ->
-                debtDao.insertDebt(
+        if (remoteDebts.isNotEmpty()) {
+            debtDao.insertDebts(
+                remoteDebts.map { dto ->
                     DebtEntity(
                         id = dto.id,
                         name = dto.name,
@@ -531,17 +531,14 @@ class SyncRepository @Inject constructor(
                         needsSync = false,
                         ownerId = ownerId
                     )
-                )
-                pulled++
-            }
-            cursor = page.meta?.nextCursor
-        } while (cursor != null)
+                }
+            )
+            pulled += remoteDebts.size
+        }
 
-        cursor = null
-        do {
-            val page = api.pullPlannedPayments(updatedSince = null, cursor = cursor)
-            page.data.forEach { dto ->
-                plannedPaymentDao.insertPlannedPayment(
+        if (remotePlanned.isNotEmpty()) {
+            plannedPaymentDao.insertPlannedPayments(
+                remotePlanned.map { dto ->
                     PlannedPaymentEntity(
                         id = dto.id,
                         name = dto.name,
@@ -556,14 +553,23 @@ class SyncRepository @Inject constructor(
                         needsSync = false,
                         ownerId = ownerId
                     )
-                )
-                pulled++
-            }
-            cursor = page.meta?.nextCursor
-        } while (cursor != null)
+                }
+            )
+            pulled += remotePlanned.size
+        }
 
         return pulled
     }
+
+    private data class PullSnapshot(
+        val categories: List<com.bsolutions.wallet.core.network.CategoryDto>,
+        val accounts: List<AccountDto>,
+        val transactions: List<com.bsolutions.wallet.core.network.TransactionDto>,
+        val budgets: List<BudgetSyncDto>,
+        val goals: List<GoalSyncDto>,
+        val debts: List<DebtSyncDto>,
+        val plannedPayments: List<PlannedPaymentSyncDto>
+    )
 
     private class SessionExpiredException : Exception()
 

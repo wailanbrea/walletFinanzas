@@ -24,6 +24,9 @@ interface PlannedPaymentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPlannedPayment(payment: PlannedPaymentEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlannedPayments(payments: List<PlannedPaymentEntity>)
+
     @Update
     suspend fun updatePlannedPayment(payment: PlannedPaymentEntity)
 

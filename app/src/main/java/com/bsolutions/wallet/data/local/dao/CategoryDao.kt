@@ -18,6 +18,9 @@ interface CategoryDao {
     @Query("SELECT id FROM categories WHERE ownerId = :ownerId")
     suspend fun getAllCategoryIdsIncludingDeleted(ownerId: String): List<String>
 
+    @Query("SELECT * FROM categories WHERE ownerId = :ownerId")
+    suspend fun getAllCategoriesIncludingDeletedOnce(ownerId: String): List<CategoryEntity>
+
     @Query("SELECT * FROM categories WHERE ownerId = :ownerId AND needsSync = 1 ORDER BY id")
     suspend fun getCategoriesNeedingSync(ownerId: String): List<CategoryEntity>
 
@@ -29,6 +32,9 @@ interface CategoryDao {
     
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCategory(category: CategoryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCategories(categories: List<CategoryEntity>)
     
     @Update
     suspend fun updateCategory(category: CategoryEntity)

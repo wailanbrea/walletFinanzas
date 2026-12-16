@@ -23,6 +23,9 @@ interface BudgetDao {
     
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBudget(budget: BudgetEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBudgets(budgets: List<BudgetEntity>)
     
     @Update
     suspend fun updateBudget(budget: BudgetEntity)

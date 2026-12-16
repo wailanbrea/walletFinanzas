@@ -32,6 +32,9 @@ interface AccountDao {
     suspend fun insertAccount(account: AccountEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAccounts(accounts: List<AccountEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPendingOp(op: PendingOperationEntity)
 
     /** Inserta la cuenta y encola su subida al backend en una sola transacción SQLite. */

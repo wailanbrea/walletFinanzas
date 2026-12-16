@@ -166,6 +166,8 @@ class TransactionPagingTest {
 
         override fun getAllTransactions(ownerId: String): Flow<List<TransactionEntity>> = flowOf(emptyList())
         override suspend fun getAllTransactionsOnce(ownerId: String): List<TransactionEntity> = emptyList()
+        override suspend fun getAllTransactionsIncludingDeletedOnce(ownerId: String): List<TransactionEntity> = emptyList()
+        override suspend fun insertTransactions(transactions: List<TransactionEntity>) = Unit
         override suspend fun findRecentPotentialDuplicates(
             ownerId: String,
             type: String,
