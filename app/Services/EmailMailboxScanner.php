@@ -21,6 +21,7 @@ class EmailMailboxScanner
         private UsdDopExchangeRateService $exchangeRates,
         private DuplicateEmailCandidateDetector $duplicates,
         private EmailBodyText $bodyText,
+        private ?SmartEmailAutoBooker $autoBooker = null,
     ) {}
 
     public function scan(EmailConnection $connection, ?CarbonImmutable $syncFrom = null): array
@@ -142,12 +143,14 @@ class EmailMailboxScanner
         // Al final del barrido, no por cada mensaje: el gemelo puede haber llegado por
         // el otro buzon y solo se le puede emparejar cuando ya esta guardado.
         $duplicates = $this->duplicates->reconcile($connection->user);
+        $autoBooked = $this->autoBooker?->autoBookForUser($connection->user) ?? 0;
 
         return [
             'messages_discovered' => count($messages),
             'messages_created' => $created,
             'candidates_created' => $candidates,
             'duplicates_marked' => $duplicates,
+            'auto_booked' => $autoBooked,
             'has_more' => (bool) $nextCursor,
         ];
     }

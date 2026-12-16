@@ -10,15 +10,15 @@ class GeminiAiService
     private string $apiKey;
     private string $model;
     private array $fallbackModels = [
-        'gemini-3.5-flash',
-        'gemini-3.7-flash',
-        'gemini-flash-lite-latest',
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-flash-latest',
     ];
 
     public function __construct(?string $apiKey = null, ?string $model = null)
     {
         $this->apiKey = $apiKey ?? (string) config('services.gemini.api_key', '');
-        $this->model = $model ?? (string) config('services.gemini.model', 'gemini-3.5-flash');
+        $this->model = $model ?? (string) config('services.gemini.model', 'gemini-2.5-flash');
     }
 
     public function isConfigured(): bool
@@ -139,15 +139,26 @@ PROMPT;
 
     /**
      * Clasifica semánticamente un correo o notificación bancaria ambigua.
+     *
+     * @param  array<string, string>  $userCategories  Mapa [category_id => category_name] del usuario
      */
-    public function classifyEmail(string $subject, string $bodyText): ?array
+    public function classifyEmail(string $subject, string $bodyText, array $userCategories = []): ?array
     {
         if (!$this->isConfigured()) {
             return null;
         }
 
+        $categoriesInstruction = !empty($userCategories)
+            ? implode(', ', array_map(
+                static fn (string $id, string $name): string => "\"{$id}\" ({$name})",
+                array_keys($userCategories),
+                array_values($userCategories)
+            ))
+            : '"cat_alimentacion", "cat_supermercado", "cat_salud", "cat_transporte", "cat_servicios", "cat_servicio_vps", "cat_entretenimiento", "cat_educacion", "cat_compras", "cat_otros"';
+
         $systemPrompt = <<<PROMPT
-Eres un extractor financiero bancario de alta precisión. Analiza el siguiente asunto y cuerpo de correo bancario o notificación.
+Eres un extractor financiero bancario de alta precisión para República Dominicana y pagos internacionales (PayPal, tarjetas Qik, Banreservas, Popular, BHD).
+Analiza el siguiente asunto y cuerpo de correo bancario o notificación.
 Determina si corresponde a un movimiento financiero real y extrae sus datos estructurados.
 
 Responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
@@ -155,7 +166,7 @@ Responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
   "is_financial_transaction": true,
   "event_type": "CARD_PURCHASE_APPROVED | TRANSFER_OUT | TRANSFER_IN | INTERNAL_TRANSFER | CARD_PAYMENT | REFUND_REVERSAL | BANK_FEE_TAX | CASH_WITHDRAWAL | DEPOSIT | RECEIPT_CONFIRMED",
   "direction": "expense | income | transfer",
-  "merchant": "Nombre limpio del comercio o destinatario",
+  "merchant": "Nombre limpio del comercio real o destinatario (en recibos de PayPal usa el comercio pagado, ej. CONTABO GmbH, NO 'PayPal')",
   "amount": 1500.00,
   "currency": "DOP",
   "card_last_four": "8324",
@@ -165,8 +176,9 @@ Responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
 
 Reglas:
 1. Si el correo es una oferta publicitaria, promoción de tarjeta, préstamo preaprobado o aviso no transaccional, pon "is_financial_transaction": false.
-2. "direction" debe ser "expense" para compras/gastos, "income" para nómina/depósitos entrantes, o "transfer" para traspasos entre cuentas/pago a tarjeta.
-3. Categorías válidas: "cat_alimentacion", "cat_supermercado", "cat_salud", "cat_transporte", "cat_servicios", "cat_entretenimiento", "cat_educacion", "cat_compras", "cat_otros".
+2. "direction" debe ser "expense" para compras/gastos/comisiones, "income" para nómina/depósitos/cashback entrantes, o "transfer" para traspasos entre cuentas/pago a tarjeta.
+3. En recibos de PayPal: extrae el comercio real pagado (ej. "CONTABO GmbH", "Meta Platforms") en "merchant". Si el recibo muestra un total ya convertido a USD cargado a la cuenta PayPal, usa ese monto y currency "USD".
+4. Elige el ID de "suggested_category" EXCLUSIVAMENTE de esta lista real del usuario: {$categoriesInstruction}.
 PROMPT;
 
         try {

@@ -259,7 +259,14 @@ class FinancialEmailExtractor
     private function merchant(string $text): ?string
     {
         $merchants = [
-            'paypal' => 'PayPal',
+            'contabo' => 'Contabo',
+            'hetzner' => 'Hetzner',
+            'digitalocean' => 'DigitalOcean',
+            'vultr' => 'Vultr',
+            'google *ads' => 'Google Ads',
+            'google ads' => 'Google Ads',
+            'meta platforms' => 'Meta Ads',
+            'openai' => 'OpenAI',
             'amazon' => 'Amazon',
             'netflix' => 'Netflix',
             'spotify' => 'Spotify',
@@ -275,6 +282,9 @@ class FinancialEmailExtractor
             'edenorte' => 'Edenorte',
             'edeeste' => 'Edeeste',
             'supermercado nacional' => 'Supermercado Nacional',
+            'sm nacional' => 'Supermercado Nacional',
+            'farmacia carol' => 'Farmacia Carol',
+            'helados bon' => 'Helados Bon',
             'jumbo' => 'Jumbo',
             'la sirena' => 'La Sirena',
             'super pola' => 'Super Pola',
@@ -282,7 +292,6 @@ class FinancialEmailExtractor
             'aliexpress' => 'AliExpress',
             'google play' => 'Google Play',
             'habbo' => 'Habbo',
-            'contabo' => 'Contabo',
             'boxpaq' => 'Boxpaq',
             'itla' => 'ITLA',
             'dgii' => 'DGII',
@@ -293,15 +302,32 @@ class FinancialEmailExtractor
             'totalenergies' => 'TotalEnergies',
         ];
 
-        // Primero las marcas conocidas: dan un nombre canonico y limpio ("PayPal" y no
-        // "PAYPAL *EBAY COMMERCE"), que ademas es el que alimenta la categorizacion.
+        // Primero las marcas específicas (Contabo, Spotify, etc.) antes de PayPal,
+        // para que "Recibo de su pago a CONTABO GmbH" vía PayPal no se pierda como "PayPal".
         foreach ($merchants as $needle => $merchant) {
             if (preg_match('/(?<![\pL\pN])'.preg_quote($needle, '/').'(?![\pL\pN])/iu', $text)) {
                 return $merchant;
             }
         }
 
-        return $this->merchantFromLabel($text);
+        // Recibos de PayPal: "pago a <COMERCIO>" / "compra en <COMERCIO>" / "payment to <COMERCIO>"
+        if (preg_match('/\b(?:pago\s+a|compra\s+en|payment\s+to)\s+([A-Za-z0-9][A-Za-z0-9\s\.\-\&\'\*]{2,40}?)(?=\s+(?:por|de|el|la|en|con|se|ha|\$|€|EUR|USD|DOP)|[.,\r\n]|$)/iu', $text, $pm)) {
+            $candidate = trim($pm[1]);
+            if ($candidate !== '' && ! preg_match('/^(?:paypal|su cuenta|tu cuenta|tarjeta)$/iu', $candidate)) {
+                return $candidate;
+            }
+        }
+
+        $labeled = $this->merchantFromLabel($text);
+        if ($labeled !== null) {
+            return $labeled;
+        }
+
+        if (preg_match('/(?<![\pL\pN])paypal(?![\pL\pN])/iu', $text)) {
+            return 'PayPal';
+        }
+
+        return null;
     }
 
     /**
