@@ -185,7 +185,7 @@ class SmartEmailAutoBookerTest extends TestCase
             'provider' => 'microsoft',
             'provider_message_id' => 'msg-cursor-1',
             'subject' => 'Usaste tu tarjeta de crédito Qik',
-            'snippet' => 'Consumo en CURSOR AI INC por RD$ 1,240.00 tarjeta ****8324',
+            'snippet' => 'Consumo en PERPLEXITY PRO LABS por RD$ 1,240.00 tarjeta ****8324',
             'sender_domain' => 'qik.do',
             'occurred_at' => now(),
         ]);
@@ -194,7 +194,7 @@ class SmartEmailAutoBookerTest extends TestCase
             'user_id' => $user->id,
             'provider_message_id' => $msg->id,
             'provider' => 'microsoft',
-            'merchant' => 'CURSOR AI INC',
+            'merchant' => 'PERPLEXITY PRO LABS',
             'card_last_four' => '8324',
             'amount' => 124000,
             'currency' => 'DOP',
@@ -215,7 +215,7 @@ class SmartEmailAutoBookerTest extends TestCase
                                 'is_financial_transaction' => true,
                                 'event_type' => 'CARD_PURCHASE_APPROVED',
                                 'direction' => 'expense',
-                                'merchant' => 'CURSOR AI INC',
+                                'merchant' => 'PERPLEXITY PRO LABS',
                                 'amount' => 1240.00,
                                 'currency' => 'DOP',
                                 'card_last_four' => '8324',
@@ -241,7 +241,7 @@ class SmartEmailAutoBookerTest extends TestCase
         $this->assertTrue(
             EmailCategorizationRule::query()
                 ->where('user_id', $user->id)
-                ->where('merchant', 'CURSOR AI INC')
+                ->where('merchant', 'PERPLEXITY PRO LABS')
                 ->where('category', 'cat_ia_custom')
                 ->exists()
         );

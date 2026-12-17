@@ -356,13 +356,17 @@ class SmartEmailAutoBooker
         }
 
         $patterns = [
-            '/contabo|hetzner|digitalocean|vultr|linode|ovh|\bvps\b|servidor/u' => ['cat_servicio_vps', 'Servicio de VPS', 'cat_servicios'],
-            '/google\s*\*?\s*ads|meta\s+platforms|dgii|comisi[oó]n|atm|claro|altice|edesur|edenorte|edeeste|internet/u' => ['cat_servicios'],
+            '/contabo|hetzner|digitalocean|vultr|linode|ovh|google\s+cloud|\bvps\b|servidor|namecheap|dominio/u' => ['cat_servicio_vps', 'Servicios VPS', 'Servicio de VPS', 'cat_servicios'],
+            '/google\s*\*?\s*ads|meta\s+platforms|paypal\s*\*\s*facebook|facebook\s+ads/u' => ['cat_publicidad_ads', 'Publicidad / Ads', 'cat_servicios'],
+            '/openai|chatgpt|claude|anthropic|cursor\s+ai/u' => ['IA', 'cat_servicios'],
+            '/epic\s+games|steam|playstation|xbox|nintendo/u' => ['Game', 'cat_entretenimiento'],
+            '/dgii|comisi[oó]n|atm|claro|altice|edesur|edenorte|edeeste|internet/u' => ['cat_servicios'],
             '/sm\s+nacional|supermercado|nacional|jumbo|sirena|bravo|pola/u' => ['cat_supermercado'],
             '/helados\s+bon|merienda|caf[eé]/u' => ['cat_merienda'],
             '/farmacia|carol|clinica|hospital/u' => ['cat_salud'],
-            '/uber|didi|gasolina|total\s+v|shell|combustible/u' => ['cat_transporte'],
-            '/spotify|netflix|disney|hbo/u' => ['cat_entretenimiento'],
+            '/uber|didi|gasolina|total\s+v|shell|combustible|taller/u' => ['cat_transporte'],
+            '/spotify|netflix|disney|hbo|tiktok/u' => ['cat_entretenimiento'],
+            '/boxpaq|aeropaq|temu|shein/u' => ['cat_compras'],
         ];
 
         foreach ($patterns as $regex => $targets) {
