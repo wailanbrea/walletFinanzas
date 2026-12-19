@@ -47,11 +47,14 @@ class SmartEmailAutoBooker
      */
     public function autoBookForUser(User $user): int
     {
+        // Solo auto-contabilizar correos recientes (últimas 72h) para nunca re-inyectar
+        // candidatos históricos antiguos que ya fueron conciliados manualmente.
         $candidates = EmailCandidate::query()
             ->with('message')
             ->where('user_id', $user->id)
             ->where('status', 'pending')
             ->whereNull('duplicate_of_id')
+            ->where('occurred_at', '>=', now()->subHours(72))
             ->orderBy('occurred_at')
             ->get();
 
