@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.bsolutions.wallet.core.database.WalletOwnerScope
@@ -98,7 +99,8 @@ class UserPreferencesRepository @Inject constructor(
         val balancesHidden: Preferences.Key<Boolean>,
         val dashboardCardIds: Preferences.Key<Set<String>>,
         val saltEdgeCustomer: Preferences.Key<String>,
-        val syncBackfillVersion: Preferences.Key<Int>
+        val syncBackfillVersion: Preferences.Key<Int>,
+        val lastSyncAtMillis: Preferences.Key<Long>
     )
 
     private fun scopedKeys(ownerId: String): ScopedKeys {
@@ -113,7 +115,8 @@ class UserPreferencesRepository @Inject constructor(
             balancesHidden = booleanPreferencesKey("balances_hidden_$suffix"),
             dashboardCardIds = stringSetPreferencesKey("dashboard_card_ids_$suffix"),
             saltEdgeCustomer = stringPreferencesKey("saltedge_customer_id_$suffix"),
-            syncBackfillVersion = intPreferencesKey("sync_backfill_version_$suffix")
+            syncBackfillVersion = intPreferencesKey("sync_backfill_version_$suffix"),
+            lastSyncAtMillis = longPreferencesKey("last_sync_at_millis_$suffix")
         )
     }
 
@@ -227,6 +230,18 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setRememberedEmail(email: String) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[KEY_REMEMBERED_EMAIL] = email
+        }
+    }
+
+    suspend fun getLastSyncAtMillis(): Long {
+        val keys = scopedKeys(ownerScope.currentOwnerId())
+        return context.userPrefsDataStore.data.first()[keys.lastSyncAtMillis] ?: 0L
+    }
+
+    suspend fun setLastSyncAtMillis(epochMillis: Long) {
+        val keys = scopedKeys(ownerScope.currentOwnerId())
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[keys.lastSyncAtMillis] = epochMillis
         }
     }
 

@@ -102,6 +102,9 @@ class SyncRepository @Inject constructor(
     private val gate = Mutex()
     private var inFlight: Deferred<SyncOutcome>? = null
 
+    @Inject
+    lateinit var movementAlertNotifier: com.bsolutions.wallet.core.notifications.MovementAlertNotifier
+
     /**
      * Una sola sincronización a la vez, compartida por quien la pida.
      *
@@ -338,6 +341,17 @@ class SyncRepository @Inject constructor(
         var pulled = 0
         var skippedWithoutDate = 0
         val ownerId = ownerScope.currentOwnerId()
+        val syncStartedAt = System.currentTimeMillis()
+        val lastSyncMillis = preferences.getLastSyncAtMillis()
+        val hasLocalAccounts = accountDao.getAllAccountsOnce(ownerId).isNotEmpty()
+        // Sincronización incremental (updated_since) tras la primera descarga completa:
+        // baja solo los cambios recientes en <1 segundo en vez de todo el historial.
+        val updatedSince: String? = if (lastSyncMillis > 0L && hasLocalAccounts) {
+            isoUtc((lastSyncMillis - 60_000L).coerceAtLeast(0L))
+        } else {
+            null
+        }
+        val isIncremental = updatedSince != null
 
         val locallyPending = pendingOps.getAll(ownerId)
             .groupBy({ it.entityType }, { it.entityId })
@@ -345,16 +359,16 @@ class SyncRepository @Inject constructor(
         val pendingAccounts = locallyPending["ACCOUNT"].orEmpty()
         val pendingTransactions = locallyPending["TRANSACTION"].orEmpty()
 
-        // Descarga paralela de los 7 recursos: reduce el tiempo de red de ~15-30s a ~1-2s.
+        // Descarga paralela de los 7 recursos: reduce el tiempo de red a <1s en delta.
         val (remoteCategories, remoteAccounts, remoteTransactions, remoteBudgets, remoteGoals, remoteDebts, remotePlanned) =
             coroutineScope {
-                val catsDef = async { fetchAllPages { c -> api.pullCategories(updatedSince = null, cursor = c) } }
-                val accsDef = async { fetchAllPages { c -> api.pullAccounts(updatedSince = null, cursor = c) } }
-                val txsDef = async { fetchAllPages { c -> api.pullTransactions(updatedSince = null, cursor = c) } }
-                val budsDef = async { fetchAllPages { c -> api.pullBudgets(updatedSince = null, cursor = c) } }
-                val goalsDef = async { fetchAllPages { c -> api.pullGoals(updatedSince = null, cursor = c) } }
-                val debtsDef = async { fetchAllPages { c -> api.pullDebts(updatedSince = null, cursor = c) } }
-                val planDef = async { fetchAllPages { c -> api.pullPlannedPayments(updatedSince = null, cursor = c) } }
+                val catsDef = async { fetchAllPages { c -> api.pullCategories(updatedSince = updatedSince, cursor = c) } }
+                val accsDef = async { fetchAllPages { c -> api.pullAccounts(updatedSince = updatedSince, cursor = c) } }
+                val txsDef = async { fetchAllPages { c -> api.pullTransactions(updatedSince = updatedSince, cursor = c) } }
+                val budsDef = async { fetchAllPages { c -> api.pullBudgets(updatedSince = updatedSince, cursor = c) } }
+                val goalsDef = async { fetchAllPages { c -> api.pullGoals(updatedSince = updatedSince, cursor = c) } }
+                val debtsDef = async { fetchAllPages { c -> api.pullDebts(updatedSince = updatedSince, cursor = c) } }
+                val planDef = async { fetchAllPages { c -> api.pullPlannedPayments(updatedSince = updatedSince, cursor = c) } }
                 PullSnapshot(
                     categories = catsDef.await(),
                     accounts = accsDef.await(),
@@ -458,9 +472,29 @@ class SyncRepository @Inject constructor(
         }
         if (txsToInsert.isNotEmpty()) {
             transactionDao.insertTransactions(txsToInsert)
+            // Notificar al usuario sobre movimientos nuevos registrados automáticamente en el servidor
+            // (solo en sincronizaciones incrementales para no spamear el historial al iniciar sesión).
+            if (isIncremental && ::movementAlertNotifier.isInitialized) {
+                val accountsById = accountDao.getAllAccountsOnce(ownerId).associateBy { it.id }
+                val categoriesById = categoryDao.getAllCategoriesIncludingDeletedOnce(ownerId).associateBy { it.id }
+                txsToInsert
+                    .filter { existingTxById[it.id] == null && it.id !in pendingTransactions }
+                    .take(5)
+                    .forEach { tx ->
+                        movementAlertNotifier.notifyRecorded(
+                            id = tx.id,
+                            merchant = tx.note,
+                            amountMinor = tx.amount,
+                            currency = tx.currency,
+                            isIncome = tx.type == "INCOME",
+                            accountName = accountsById[tx.accountId]?.name,
+                            categoryName = categoriesById[tx.categoryId]?.name
+                        )
+                    }
+            }
         }
 
-        if (remoteTxIds.isNotEmpty()) {
+        if (!isIncremental && remoteTxIds.isNotEmpty()) {
             val localTxs = existingTxById.values.filter { !it.isDeleted }
             for (local in localTxs) {
                 if (local.id !in remoteTxIds && local.id !in pendingTransactions) {
@@ -557,6 +591,8 @@ class SyncRepository @Inject constructor(
             )
             pulled += remotePlanned.size
         }
+
+        preferences.setLastSyncAtMillis(syncStartedAt)
 
         return pulled
     }

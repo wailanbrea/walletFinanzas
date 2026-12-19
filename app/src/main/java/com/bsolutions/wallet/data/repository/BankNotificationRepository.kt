@@ -40,6 +40,9 @@ class BankNotificationRepository @Inject constructor(
     private val installedAppsDetector: InstalledNotificationAppsDetector,
     private val detectedMovementRepository: DetectedMovementRepository
 ) {
+    @Inject
+    lateinit var movementAlertNotifier: com.bsolutions.wallet.core.notifications.MovementAlertNotifier
+
     val sources: Flow<List<NotificationSourceEntity>> = ownerScope.ownerId
         .flatMapLatest(dao::observeSources)
 
@@ -192,7 +195,7 @@ class BankNotificationRepository @Inject constructor(
 
     private suspend fun reconcileNotice(notice: RawBankNoticeEntity): MovementIngestionResult? {
         val parsed = parseNotice(notice) ?: return null
-        return detectedMovementRepository.ingestNotification(
+        val result = detectedMovementRepository.ingestNotification(
             ownerId = notice.ownerId,
             noticeId = notice.id,
             appLabel = notice.appLabel,
@@ -200,6 +203,20 @@ class BankNotificationRepository @Inject constructor(
             occurredAt = notice.postTime,
             parsed = parsed
         )
+        if (result.disposition == DedupeDisposition.CANONICAL && ::movementAlertNotifier.isInitialized) {
+            val amount = parsed.amountMinor ?: 0L
+            if (amount > 0L) {
+                movementAlertNotifier.notifyDetected(
+                    id = result.canonicalId,
+                    merchant = parsed.merchant ?: notice.title,
+                    amountMinor = amount,
+                    currency = parsed.currency ?: "DOP",
+                    isIncome = parsed.direction.equals("income", ignoreCase = true),
+                    sourceLabel = notice.appLabel
+                )
+            }
+        }
+        return result
     }
 
     /** Las wallets NFC tienen su propio formato; el resto se lee como aviso bancario. */

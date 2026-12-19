@@ -39,6 +39,8 @@ class AutoBookMultiEvidenceUseCase @Inject constructor(
     private val ownerScope: WalletOwnerScope,
     private val categoryRules: CategoryRuleRepository
 ) {
+    @Inject
+    lateinit var movementAlertNotifier: com.bsolutions.wallet.core.notifications.MovementAlertNotifier
     /**
      * Registra los movimientos pendientes con ≥2 evidencias, cuenta identificada y
      * categoría resuelta. Devuelve el número de movimientos registrados.
@@ -140,6 +142,17 @@ class AutoBookMultiEvidenceUseCase @Inject constructor(
             canonicalId = request.canonicalId,
             ownerId = ownerScope.currentOwnerId()
         )
+        if (::movementAlertNotifier.isInitialized) {
+            movementAlertNotifier.notifyRecorded(
+                id = transactionId,
+                merchant = group.root.merchant ?: group.root.title.ifBlank { "Movimiento detectado" },
+                amountMinor = request.amountMinor,
+                currency = bookedAccount.currency,
+                isIncome = type == "INCOME",
+                accountName = bookedAccount.name,
+                categoryName = bookedCategory.name
+            )
+        }
         return true
     }
 
