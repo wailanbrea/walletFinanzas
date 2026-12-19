@@ -143,7 +143,8 @@ class EmailMailboxScanner
         // Al final del barrido, no por cada mensaje: el gemelo puede haber llegado por
         // el otro buzon y solo se le puede emparejar cuando ya esta guardado.
         $duplicates = $this->duplicates->reconcile($connection->user);
-        $autoBooked = $this->autoBooker?->autoBookForUser($connection->user) ?? 0;
+        $booker = $this->autoBooker ?? app(SmartEmailAutoBooker::class);
+        $autoBooked = $booker->autoBookForUser($connection->user);
 
         return [
             'messages_discovered' => count($messages),
