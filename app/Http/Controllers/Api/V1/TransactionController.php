@@ -133,25 +133,58 @@ class TransactionController extends Controller
                     return [$existing, false];
                 }
 
-                // Deduplicación atómica contra auto-registros del servidor (email-auto:*):
-                // si el correo ya contabilizó este mismo cargo (misma cuenta, monto exacto,
-                // ±15 min), se devuelve esa fila en vez de duplicarla cuando el teléfono
-                // empuja la detección local con un UUID distinto.
-                if (! str_starts_with((string) $validated['idempotency_key'], 'email-auto:')) {
-                    $occurredAt = CarbonImmutable::parse($validated['timestamp']);
-                    $autoTwin = Transaction::query()
+                $incomingExternalRef = isset($validated['external_ref']) && trim((string) $validated['external_ref']) !== ''
+                    ? strtoupper(trim((string) $validated['external_ref']))
+                    : null;
+                $incomingSource = $validated['source'] ?? 'manual';
+                $incomingFingerprint = isset($validated['fingerprint']) ? strtolower(trim((string) $validated['fingerprint'])) : null;
+
+                // 1. Si trae referencia bancaria/PayPal real (external_ref), manda sobre todo:
+                //    misma referencia => misma transacción (aunque llegue horas después).
+                //    referencia distinta => transacciones distintas (nunca se fusionan).
+                if ($incomingExternalRef !== null) {
+                    $refMatch = Transaction::query()
                         ->where('user_id', $request->user()->id)
                         ->where('account_id', $account->id)
-                        ->where('amount', $validated['amount'])
-                        ->where('idempotency_key', 'like', 'email-auto:%')
-                        ->whereBetween('occurred_at', [
-                            $occurredAt->subMinutes(15)->format('Y-m-d H:i:s'),
-                            $occurredAt->addMinutes(15)->format('Y-m-d H:i:s'),
-                        ])
+                        ->where('external_ref', $incomingExternalRef)
                         ->first();
 
-                    if ($autoTwin) {
-                        return [$autoTwin, false];
+                    if ($refMatch) {
+                        return [$refMatch, false];
+                    }
+                } else {
+                    // 2. Respaldo solo cuando NO hay external_ref entrante:
+                    //    - Coincidencia exacta por fingerprint (si existe).
+                    //    - O coincidencia contra email-auto:% que no tenga un external_ref distinto.
+                    if ($incomingFingerprint !== null) {
+                        $fpMatch = Transaction::query()
+                            ->where('user_id', $request->user()->id)
+                            ->where('fingerprint', $incomingFingerprint)
+                            ->whereNull('external_ref')
+                            ->first();
+
+                        if ($fpMatch) {
+                            return [$fpMatch, false];
+                        }
+                    }
+
+                    if (! str_starts_with((string) $validated['idempotency_key'], 'email-auto:')) {
+                        $occurredAt = CarbonImmutable::parse($validated['timestamp']);
+                        $autoTwin = Transaction::query()
+                            ->where('user_id', $request->user()->id)
+                            ->where('account_id', $account->id)
+                            ->where('amount', $validated['amount'])
+                            ->where('idempotency_key', 'like', 'email-auto:%')
+                            ->whereNull('external_ref')
+                            ->whereBetween('occurred_at', [
+                                $occurredAt->subMinutes(15)->format('Y-m-d H:i:s'),
+                                $occurredAt->addMinutes(15)->format('Y-m-d H:i:s'),
+                            ])
+                            ->first();
+
+                        if ($autoTwin) {
+                            return [$autoTwin, false];
+                        }
                     }
                 }
 
@@ -164,6 +197,7 @@ class TransactionController extends Controller
                 $transaction = $account->transactions()->create([
                     'user_id' => $request->user()->id,
                     'idempotency_key' => $validated['idempotency_key'],
+                    'external_ref' => $incomingExternalRef,
                     'amount' => $validated['amount'],
                     'currency' => $validated['currency'],
                     'description' => $validated['description'] ?? null,
@@ -171,6 +205,8 @@ class TransactionController extends Controller
                     'debt_id' => $validated['debt_id'] ?? null,
                     'occurred_at' => $validated['timestamp'],
                     'status' => $validated['status'],
+                    'source' => $incomingSource,
+                    'fingerprint' => $incomingFingerprint,
                 ]);
 
                 $account->increment('balance', $validated['amount']);

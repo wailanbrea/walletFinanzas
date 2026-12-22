@@ -20,6 +20,9 @@ class TransactionResource extends JsonResource
             'debt_id' => $this->debt_id,
             'timestamp' => $this->occurred_at?->toISOString(),
             'status' => $this->status,
+            'external_ref' => $this->external_ref,
+            'source' => $this->source ?? 'manual',
+            'fingerprint' => $this->fingerprint,
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),
         ];

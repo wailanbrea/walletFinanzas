@@ -56,6 +56,9 @@ class StoreTransactionRequest extends FormRequest
             'debt_id' => ['nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9._:-]+$/'],
             'timestamp' => ['required', 'date'],
             'status' => ['required', Rule::in(['pending', 'completed', 'cancelled'])],
+            'external_ref' => ['nullable', 'string', 'max:120', 'regex:/^[A-Za-z0-9._:\/-]+$/'],
+            'source' => ['nullable', Rule::in(['manual', 'email', 'notification', 'paypal_api', 'import'])],
+            'fingerprint' => ['nullable', 'string', 'size:64', 'regex:/^[a-f0-9]{64}$/i'],
         ];
     }
 }

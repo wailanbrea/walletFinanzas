@@ -256,6 +256,54 @@ class FinancialEmailExtractor
         return $promotion && ($promotionalSubject || $offerStructure || ! $hasExecution);
     }
 
+    /**
+     * Extrae el identificador real de referencia/autorización del banco o PayPal
+     * (p. ej. "Id. de transacción 2LD727756Y863224U", "Ref. 243737885289", "Autorización 123456").
+     * Permite distinguir dos compras reales del mismo monto en el mismo minuto.
+     */
+    public static function extractExternalReference(?string $text): ?string
+    {
+        if ($text === null || trim($text) === '') {
+            return null;
+        }
+
+        $patterns = [
+            // PayPal: "Id. de transacción 2LD727756Y863224U" / "Transaction ID: 2LD727756Y863224U"
+            '/(?:id\.?\s*(?:de\s*)?transacci[oó]n|transaction\s*id)\s*[:#]?\s*([A-Z0-9]{10,24})\b/iu',
+            // Bancos RD: "Ref. 243737885289", "Referencia: 12345678", "No. Referencia 999999"
+            '/\b(?:no\.?\s*)?(?:ref\.?|referencia|comprobante)\s*[:#]?\s*([A-Z0-9\-]{6,24})\b/iu',
+            // Autorización / aprobación: "Autorización: 123456", "Approval code: ABC123", "Aut. 123456"
+            '/\b(?:autorizaci[oó]n|aprobaci[oó]n|aut\.?|approval(?:\s+code)?|auth(?:\s+code)?)\s*[:#]?\s*([A-Z0-9]{4,16})\b/iu',
+        ];
+
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $text, $match) === 1) {
+                $ref = strtoupper(trim($match[1]));
+                if ($ref !== '' && preg_match('/\d/', $ref) === 1) {
+                    return substr($ref, 0, 120);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Genera una huella determinista como respaldo cuando no hay referencia externa.
+     */
+    public static function computeFingerprint(
+        int $userId,
+        string $accountId,
+        int $signedAmountMinor,
+        string $merchant,
+        \DateTimeInterface $occurredAt
+    ): string {
+        $normMerchant = preg_replace('/[^a-z0-9]+/', '', strtolower(trim($merchant))) ?? '';
+        // Ventana de 15 minutos (900 s)
+        $bucket = (int) floor($occurredAt->getTimestamp() / 900);
+        return hash('sha256', "{$userId}|{$accountId}|{$signedAmountMinor}|{$normMerchant}|{$bucket}");
+    }
+
     private function merchant(string $text): ?string
     {
         $merchants = [

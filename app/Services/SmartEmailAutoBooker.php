@@ -124,22 +124,42 @@ class SmartEmailAutoBooker
 
         $signedAmount = $direction === 'income' ? $convertedAmount : -$convertedAmount;
         $occurredAt = CarbonImmutable::parse($candidate->occurred_at ?? now());
+        $rawText = trim(($candidate->subject ?? '').' '.($candidate->message?->subject ?? '').' '.($candidate->message?->snippet ?? ''));
+        $externalRef = FinancialEmailExtractor::extractExternalReference($rawText);
+        $description = $this->buildDescription($candidate);
+        $fingerprint = FinancialEmailExtractor::computeFingerprint(
+            $user->id,
+            $account->id,
+            $signedAmount,
+            $description,
+            $occurredAt
+        );
 
-        // Deduplicación estricta: si ya existe una transacción en la misma cuenta
-        // con monto igual (o dentro de ±6% si hubo conversión FX) en ±15 min, solo marcar categorizado.
-        if ($this->alreadyBooked($user->id, $account->id, $signedAmount, $occurredAt, (string) $candidate->currency !== (string) $account->currency)) {
+        // 1. Si hay referencia bancaria/PayPal real (external_ref), manda sobre todo.
+        if ($externalRef !== null) {
+            $existsByRef = DB::table('transactions')
+                ->where('user_id', $user->id)
+                ->where('account_id', $account->id)
+                ->where('external_ref', $externalRef)
+                ->exists();
+            if ($existsByRef) {
+                $candidate->update(['status' => 'categorized']);
+
+                return false;
+            }
+        } elseif ($this->alreadyBooked($user->id, $account->id, $signedAmount, $occurredAt, (string) $candidate->currency !== (string) $account->currency)) {
+            // 2. Respaldo solo cuando NO hay external_ref.
             $candidate->update(['status' => 'categorized']);
 
             return false;
         }
 
         $categoryId = $this->resolveCategoryId($user, $candidate, $categories, $direction);
-        $description = $this->buildDescription($candidate);
         $idempotencyKey = 'email-auto:'.$candidate->id;
 
         $created = false;
 
-        DB::transaction(function () use ($user, $candidate, $account, $signedAmount, $categoryId, $description, $occurredAt, $idempotencyKey, &$created): void {
+        DB::transaction(function () use ($user, $candidate, $account, $signedAmount, $categoryId, $description, $occurredAt, $idempotencyKey, $externalRef, $fingerprint, &$created): void {
             $exists = Transaction::query()
                 ->where('user_id', $user->id)
                 ->where('idempotency_key', $idempotencyKey)
@@ -156,6 +176,7 @@ class SmartEmailAutoBooker
                 'id' => (string) Str::uuid7(),
                 'user_id' => $user->id,
                 'idempotency_key' => $idempotencyKey,
+                'external_ref' => $externalRef,
                 'account_id' => $account->id,
                 'amount' => $signedAmount,
                 'currency' => $account->currency,
@@ -164,6 +185,8 @@ class SmartEmailAutoBooker
                 'debt_id' => null,
                 'occurred_at' => $occurredAt->format('Y-m-d H:i:s'),
                 'status' => 'completed',
+                'source' => 'email',
+                'fingerprint' => $fingerprint,
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);

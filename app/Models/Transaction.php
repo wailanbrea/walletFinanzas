@@ -14,6 +14,7 @@ class Transaction extends Model
     protected $fillable = [
         'user_id',
         'idempotency_key',
+        'external_ref',
         'account_id',
         'amount',
         'currency',
@@ -22,6 +23,8 @@ class Transaction extends Model
         'debt_id',
         'occurred_at',
         'status',
+        'source',
+        'fingerprint',
     ];
 
     protected function casts(): array
