@@ -190,4 +190,23 @@ object BankNoticeExtractor {
         val normalized = Normalizer.normalize(str, Normalizer.Form.NFD)
         return normalized.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").lowercase(Locale.ROOT)
     }
+
+    private val externalRefPatterns = listOf(
+        Regex("""(?i)(?:id\.?\s*(?:de\s*)?transacci[oó]n|transaction\s*id)\s*[:#]?\s*([A-Z0-9]{10,24})\b"""),
+        Regex("""(?i)\b(?:no\.?\s*)?(?:ref\.?|referencia|comprobante)\s*[:#]?\s*([A-Z0-9\-]{6,24})\b"""),
+        Regex("""(?i)\b(?:autorizaci[oó]n|aprobaci[oó]n|aut\.?|approval(?:\s+code)?|auth(?:\s+code)?)\s*[:#]?\s*([A-Z0-9]{4,16})\b""")
+    )
+
+    /** Extrae la referencia real bancaria o PayPal para evitar duplicados o falsas fusiones. */
+    fun extractExternalReference(text: String?): String? {
+        if (text.isNullOrBlank()) return null
+        for (pattern in externalRefPatterns) {
+            val match = pattern.find(text) ?: continue
+            val ref = match.groupValues[1].trim().uppercase(Locale.ROOT)
+            if (ref.isNotEmpty() && ref.any { it.isDigit() }) {
+                return ref.take(120)
+            }
+        }
+        return null
+    }
 }

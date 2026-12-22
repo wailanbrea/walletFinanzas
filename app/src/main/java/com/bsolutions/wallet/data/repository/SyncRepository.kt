@@ -291,6 +291,14 @@ class SyncRepository @Inject constructor(
             return
         }
 
+        val extractedRef = com.bsolutions.wallet.core.notifications.BankNoticeExtractor
+            .extractExternalReference(t.note)
+        val inferredSource = when {
+            t.id.startsWith("email-auto:") -> "email"
+            extractedRef != null -> "notification"
+            else -> "manual"
+        }
+
         val request = CreateTransactionRequest(
             idempotencyKey = t.id,
             accountId = t.accountId,
@@ -300,10 +308,18 @@ class SyncRepository @Inject constructor(
             categoryId = validCategoryId,
             debtId = t.debtId,
             timestamp = isoUtc(t.date),
-            status = "completed"
+            status = "completed",
+            externalRef = extractedRef,
+            source = inferredSource
         )
         try {
-            api.createTransaction(request)
+            val created = api.createTransaction(request)
+            // Si el servidor devolvió otra fila existente (por external_ref o email-auto:*),
+            // eliminamos el duplicado local para que ambos lados queden idénticos.
+            val canonicalKey = created.data.idempotencyKey ?: created.data.id
+            if (canonicalKey.isNotBlank() && canonicalKey != t.id) {
+                transactionDao.softDeleteTransaction(t.ownerId, t.id)
+            }
         } catch (exception: HttpException) {
             // 409: la clave ya existe con otros valores, o sea que es una edicion.
             // createTransaction es inmutable a proposito, asi que se corrige por PATCH.

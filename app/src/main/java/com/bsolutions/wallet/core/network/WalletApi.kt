@@ -167,7 +167,10 @@ data class CreateTransactionRequest(
     /** Deuda a la que pertenece; null cuando el movimiento es propio. */
     @SerializedName("debt_id") val debtId: String? = null,
     val timestamp: String, // ISO-8601 UTC
-    val status: String = "completed"
+    val status: String = "completed",
+    @SerializedName("external_ref") val externalRef: String? = null,
+    val source: String? = null,
+    val fingerprint: String? = null
 )
 
 data class CreateCategoryRequest(
@@ -251,6 +254,9 @@ data class TransactionDto(
     @SerializedName("debt_id") val debtId: String? = null,
     val timestamp: String?,
     val status: String?,
+    @SerializedName("external_ref") val externalRef: String? = null,
+    val source: String? = null,
+    val fingerprint: String? = null,
     @SerializedName("updated_at") val updatedAt: String?
 )
 
