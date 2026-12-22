@@ -133,6 +133,28 @@ class TransactionController extends Controller
                     return [$existing, false];
                 }
 
+                // Deduplicación atómica contra auto-registros del servidor (email-auto:*):
+                // si el correo ya contabilizó este mismo cargo (misma cuenta, monto exacto,
+                // ±15 min), se devuelve esa fila en vez de duplicarla cuando el teléfono
+                // empuja la detección local con un UUID distinto.
+                if (! str_starts_with((string) $validated['idempotency_key'], 'email-auto:')) {
+                    $occurredAt = CarbonImmutable::parse($validated['timestamp']);
+                    $autoTwin = Transaction::query()
+                        ->where('user_id', $request->user()->id)
+                        ->where('account_id', $account->id)
+                        ->where('amount', $validated['amount'])
+                        ->where('idempotency_key', 'like', 'email-auto:%')
+                        ->whereBetween('occurred_at', [
+                            $occurredAt->subMinutes(15)->format('Y-m-d H:i:s'),
+                            $occurredAt->addMinutes(15)->format('Y-m-d H:i:s'),
+                        ])
+                        ->first();
+
+                    if ($autoTwin) {
+                        return [$autoTwin, false];
+                    }
+                }
+
                 if ($account->currency !== $validated['currency']) {
                     throw ValidationException::withMessages([
                         'currency' => ['La moneda del movimiento debe coincidir con la moneda de la cuenta.'],
