@@ -100,7 +100,8 @@ class UserPreferencesRepository @Inject constructor(
         val dashboardCardIds: Preferences.Key<Set<String>>,
         val saltEdgeCustomer: Preferences.Key<String>,
         val syncBackfillVersion: Preferences.Key<Int>,
-        val lastSyncAtMillis: Preferences.Key<Long>
+        val lastSyncAtMillis: Preferences.Key<Long>,
+        val lastFullSyncAtMillis: Preferences.Key<Long>
     )
 
     private fun scopedKeys(ownerId: String): ScopedKeys {
@@ -116,7 +117,8 @@ class UserPreferencesRepository @Inject constructor(
             dashboardCardIds = stringSetPreferencesKey("dashboard_card_ids_$suffix"),
             saltEdgeCustomer = stringPreferencesKey("saltedge_customer_id_$suffix"),
             syncBackfillVersion = intPreferencesKey("sync_backfill_version_$suffix"),
-            lastSyncAtMillis = longPreferencesKey("last_sync_at_millis_$suffix")
+            lastSyncAtMillis = longPreferencesKey("last_sync_at_millis_$suffix"),
+            lastFullSyncAtMillis = longPreferencesKey("last_full_sync_at_millis_$suffix")
         )
     }
 
@@ -242,6 +244,18 @@ class UserPreferencesRepository @Inject constructor(
         val keys = scopedKeys(ownerScope.currentOwnerId())
         context.userPrefsDataStore.edit { prefs ->
             prefs[keys.lastSyncAtMillis] = epochMillis
+        }
+    }
+
+    suspend fun getLastFullSyncAtMillis(): Long {
+        val keys = scopedKeys(ownerScope.currentOwnerId())
+        return context.userPrefsDataStore.data.first()[keys.lastFullSyncAtMillis] ?: 0L
+    }
+
+    suspend fun setLastFullSyncAtMillis(epochMillis: Long) {
+        val keys = scopedKeys(ownerScope.currentOwnerId())
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[keys.lastFullSyncAtMillis] = epochMillis
         }
     }
 

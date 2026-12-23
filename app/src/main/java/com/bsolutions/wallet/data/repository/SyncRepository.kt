@@ -359,10 +359,16 @@ class SyncRepository @Inject constructor(
         val ownerId = ownerScope.currentOwnerId()
         val syncStartedAt = System.currentTimeMillis()
         val lastSyncMillis = preferences.getLastSyncAtMillis()
+        val lastFullSyncMillis = preferences.getLastFullSyncAtMillis()
         val hasLocalAccounts = accountDao.getAllAccountsOnce(ownerId).isNotEmpty()
-        // Sincronización incremental (updated_since) tras la primera descarga completa:
-        // baja solo los cambios recientes en <1 segundo en vez de todo el historial.
-        val updatedSince: String? = if (lastSyncMillis > 0L && hasLocalAccounts) {
+        // Forzamos una conciliación completa (updatedSince = null) al menos cada 6 horas
+        // o tras actualizar a esta versión, para que los movimientos borrados en el servidor
+        // también desaparezcan del teléfono (los deltas updated_since no incluyen DELETEs).
+        val needsFullReconcile = lastSyncMillis <= 0L ||
+            lastFullSyncMillis <= 0L ||
+            !hasLocalAccounts ||
+            (syncStartedAt - lastFullSyncMillis) > FULL_RECONCILE_INTERVAL_MILLIS
+        val updatedSince: String? = if (!needsFullReconcile) {
             isoUtc((lastSyncMillis - 60_000L).coerceAtLeast(0L))
         } else {
             null
@@ -609,6 +615,9 @@ class SyncRepository @Inject constructor(
         }
 
         preferences.setLastSyncAtMillis(syncStartedAt)
+        if (!isIncremental) {
+            preferences.setLastFullSyncAtMillis(syncStartedAt)
+        }
 
         return pulled
     }
@@ -627,6 +636,7 @@ class SyncRepository @Inject constructor(
 
     companion object {
         const val MAX_ATTEMPTS = 5
+        private const val FULL_RECONCILE_INTERVAL_MILLIS = 6L * 60L * 60L * 1000L
 
         private val isoFormat: SimpleDateFormat
             get() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
