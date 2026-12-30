@@ -170,17 +170,40 @@ class TransactionController extends Controller
 
                     if (! str_starts_with((string) $validated['idempotency_key'], 'email-auto:')) {
                         $occurredAt = CarbonImmutable::parse($validated['timestamp']);
+                        $incomingAmount = (int) $validated['amount'];
+                        $incomingDesc = strtolower(trim((string) ($validated['description'] ?? '')));
+                        $isGenericDesc = $incomingDesc === '' || in_array($incomingDesc, [
+                            'notificaciones', 'notificacion', 'consumo', 'compra', 'cargo', 'banco',
+                        ], true);
+
                         $autoTwin = Transaction::query()
                             ->where('user_id', $request->user()->id)
                             ->where('account_id', $account->id)
-                            ->where('amount', $validated['amount'])
                             ->where('idempotency_key', 'like', 'email-auto:%')
                             ->whereNull('external_ref')
                             ->whereBetween('occurred_at', [
-                                $occurredAt->subMinutes(15)->format('Y-m-d H:i:s'),
-                                $occurredAt->addMinutes(15)->format('Y-m-d H:i:s'),
+                                $occurredAt->subMinutes(120)->format('Y-m-d H:i:s'),
+                                $occurredAt->addMinutes(120)->format('Y-m-d H:i:s'),
                             ])
-                            ->first();
+                            ->get()
+                            ->first(function (Transaction $candidate) use ($incomingAmount, $occurredAt, $isGenericDesc): bool {
+                                $candAmount = (int) $candidate->amount;
+                                if (($candAmount < 0) !== ($incomingAmount < 0)) {
+                                    return false;
+                                }
+                                if ($candAmount === $incomingAmount) {
+                                    return true;
+                                }
+                                // Diferencia cambiaria/redondeo (<= 3%) entre correo email-auto
+                                // y aviso bancario posterior (ej. Amazon USD vs DOP en tarjeta).
+                                $diffRatio = abs($candAmount - $incomingAmount) / max(1, max(abs($candAmount), abs($incomingAmount)));
+                                $minutesApart = abs($occurredAt->diffInMinutes(CarbonImmutable::parse($candidate->occurred_at)));
+                                if ($diffRatio <= 0.03 && ($minutesApart <= 30 || ($isGenericDesc && $minutesApart <= 60))) {
+                                    return true;
+                                }
+
+                                return false;
+                            });
 
                         if ($autoTwin) {
                             return [$autoTwin, false];

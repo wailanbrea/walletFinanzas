@@ -115,4 +115,46 @@ class TransactionIdentityTest extends TestCase
         $this->assertNotSame($first->json('data.id'), $second->json('data.id'));
         $this->assertSame(-50000, $account->refresh()->balance);
     }
+
+    public function test_deduplicates_delayed_fx_notification_against_email_auto_twin(): void
+    {
+        $user = User::factory()->create();
+        Sanctum::actingAs($user, ['wallet.write', 'wallet.read']);
+
+        $account = Account::create([
+            'id' => (string) Str::uuid(),
+            'user_id' => $user->id,
+            'name' => 'Popular Visa ISI',
+            'type' => 'CREDIT_CARD',
+            'currency' => 'DOP',
+            'balance' => 0,
+            'is_active' => true,
+        ]);
+
+        $first = $this->postJson('/api/v1/transactions', [
+            'account_id' => $account->id,
+            'idempotency_key' => 'email-auto:amazon-perfume',
+            'source' => 'email',
+            'amount' => -207503,
+            'currency' => 'DOP',
+            'description' => 'Amazon Perfume Hawas Ice Free',
+            'timestamp' => '2026-12-22T06:08:13Z',
+            'status' => 'completed',
+        ])->assertCreated();
+
+        // 19 min después, diferencia cambiaria 1.38%, descripción genérica "notificaciones"
+        $second = $this->postJson('/api/v1/transactions', [
+            'account_id' => $account->id,
+            'idempotency_key' => 'phone-notif-dup-1',
+            'source' => 'manual',
+            'amount' => -210378,
+            'currency' => 'DOP',
+            'description' => 'notificaciones',
+            'timestamp' => '2026-12-22T06:27:36Z',
+            'status' => 'completed',
+        ])->assertOk();
+
+        $this->assertSame($first->json('data.id'), $second->json('data.id'));
+        $this->assertSame(-207503, $account->refresh()->balance);
+    }
 }

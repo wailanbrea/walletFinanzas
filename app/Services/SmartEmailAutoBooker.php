@@ -266,25 +266,28 @@ class SmartEmailAutoBooker
 
     private function alreadyBooked(int $userId, string $accountId, int $signedAmount, CarbonImmutable $occurredAt, bool $isFx): bool
     {
-        $from = $occurredAt->subMinutes(15)->format('Y-m-d H:i:s');
-        $to = $occurredAt->addMinutes(15)->format('Y-m-d H:i:s');
+        $from = $occurredAt->subMinutes(120)->format('Y-m-d H:i:s');
+        $to = $occurredAt->addMinutes(120)->format('Y-m-d H:i:s');
 
         $existing = DB::table('transactions')
             ->where('user_id', $userId)
             ->where('account_id', $accountId)
             ->whereBetween('occurred_at', [$from, $to])
-            ->pluck('amount');
+            ->get(['amount', 'occurred_at']);
 
-        foreach ($existing as $amt) {
-            $amt = (int) $amt;
+        foreach ($existing as $row) {
+            $amt = (int) $row->amount;
+            if (($amt < 0) !== ($signedAmount < 0)) {
+                continue;
+            }
             if ($amt === $signedAmount) {
                 return true;
             }
-            if ($isFx && ($amt < 0) === ($signedAmount < 0)) {
-                $diffRatio = abs($amt - $signedAmount) / max(1, abs($signedAmount));
-                if ($diffRatio <= 0.06) {
-                    return true;
-                }
+            $minutesApart = abs($occurredAt->diffInMinutes(CarbonImmutable::parse($row->occurred_at)));
+            $diffRatio = abs($amt - $signedAmount) / max(1, max(abs($amt), abs($signedAmount)));
+            $tolerance = $isFx ? 0.06 : 0.03;
+            if ($diffRatio <= $tolerance && $minutesApart <= 60) {
+                return true;
             }
         }
 
