@@ -156,16 +156,42 @@ class SmartEmailAutoBooker
 
         $categoryId = $this->resolveCategoryId($user, $candidate, $categories, $direction);
         $idempotencyKey = 'email-auto:'.$candidate->id;
+        $isFx = (string) $candidate->currency !== (string) $account->currency;
 
         $created = false;
 
-        DB::transaction(function () use ($user, $candidate, $account, $signedAmount, $categoryId, $description, $occurredAt, $idempotencyKey, $externalRef, $fingerprint, &$created): void {
+        DB::transaction(function () use ($user, $candidate, $account, $signedAmount, $categoryId, $description, $occurredAt, $idempotencyKey, $externalRef, $fingerprint, $isFx, &$created): void {
+            // Bloquear la cuenta evita la carrera con TransactionController::store() cuando
+            // la llamada a Gemini tarda segundos y el móvil inserta el mismo cargo entretanto.
+            Account::query()
+                ->where('user_id', $user->id)
+                ->whereKey($account->id)
+                ->lockForUpdate()
+                ->first();
+
             $exists = Transaction::query()
                 ->where('user_id', $user->id)
                 ->where('idempotency_key', $idempotencyKey)
                 ->exists();
 
             if ($exists) {
+                $candidate->update(['status' => 'categorized']);
+
+                return;
+            }
+
+            if ($externalRef !== null) {
+                $existsByRef = DB::table('transactions')
+                    ->where('user_id', $user->id)
+                    ->where('account_id', $account->id)
+                    ->where('external_ref', $externalRef)
+                    ->exists();
+                if ($existsByRef) {
+                    $candidate->update(['status' => 'categorized']);
+
+                    return;
+                }
+            } elseif ($this->alreadyBooked($user->id, $account->id, $signedAmount, $occurredAt, $isFx)) {
                 $candidate->update(['status' => 'categorized']);
 
                 return;
